@@ -1,6 +1,7 @@
 /** Image-only homepage banner carousel with optional full-banner destinations. */
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import sunglassesImage from '@/assets/hero/trending-sunglasses.jpg';
 import contactLensesImage from '@/assets/hero/trending-contact-lenses.jpg';
 import { useGetHeroBannersQuery } from '@/features/banners/bannerApi';
@@ -65,7 +66,14 @@ function BannerImage({ slide }) {
   const image = (
     <picture className="block h-full w-full">
       {slide.mobileImage && <source media="(max-width: 639px)" srcSet={slide.mobileImage} />}
-      <img src={slide.image} width="1980" height="800" alt={slide.imageAlt} {...HERO_IMAGE_PRIORITY} className="catalog-hero-image block h-full w-full object-cover object-[68%_center]" />
+      <img
+        src={slide.image}
+        width="1980"
+        height="800"
+        alt={slide.imageAlt}
+        {...HERO_IMAGE_PRIORITY}
+        className="catalog-hero-image block h-full w-full object-cover object-center"
+      />
     </picture>
   );
   if (!slide.destination) return image;
@@ -114,11 +122,57 @@ export function TrendingCatalogHero() {
   }, [safeActiveIndex, slides.length]);
 
   return (
-    <section aria-label="Featured banners" className="catalog-hero relative min-h-[25rem] overflow-hidden bg-surface sm:min-h-[29rem] lg:min-h-[32rem]">
+    <section aria-label="Featured banners" className="catalog-hero relative h-[24rem] w-full overflow-hidden bg-surface sm:h-[28rem] lg:h-[32rem] xl:h-[34rem]">
       {activeSlide ? (
-        <BannerImage key={activeSlide.id} slide={activeSlide} />
+        <>
+          <BannerImage key={activeSlide.id} slide={activeSlide} />
+          {slides.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous banner"
+                onClick={() => setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length)}
+                className="absolute left-3 top-1/2 z-20 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-navy-900/40 text-white backdrop-blur-sm transition-all hover:bg-navy-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:left-5"
+              >
+                <FiChevronLeft className="h-6 w-6" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next banner"
+                onClick={() => setActiveIndex((prev) => (prev + 1) % slides.length)}
+                className="absolute right-3 top-1/2 z-20 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-navy-900/40 text-white backdrop-blur-sm transition-all hover:bg-navy-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:right-5"
+              >
+                <FiChevronRight className="h-6 w-6" aria-hidden="true" />
+              </button>
+              <div
+                role="tablist"
+                aria-label="Choose a featured banner"
+                className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-navy-900/40 px-3 py-1.5 backdrop-blur-sm"
+              >
+                {slides.map((slide, index) => {
+                  const isActive = index === safeActiveIndex;
+                  return (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={`Show banner ${index + 1}: ${slide.label}`}
+                      onClick={() => setActiveIndex(index)}
+                      className={`rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                        isActive
+                          ? 'h-2.5 w-6 bg-white'
+                          : 'h-2.5 w-2.5 bg-white/50 hover:bg-white/80'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </>
       ) : (
-        <div className="h-full min-h-[25rem] w-full animate-pulse bg-navy-100/50 sm:min-h-[29rem] lg:min-h-[32rem]" />
+        <div className="h-full w-full animate-pulse bg-navy-100/50" />
       )}
     </section>
   );

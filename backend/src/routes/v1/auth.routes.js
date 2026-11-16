@@ -23,7 +23,7 @@ const router = Router();
 router.post('/register', registerLimiter, validate(registerSchema), authController.register);
 router.post('/login', loginLimiter, validate(loginSchema), authController.login);
 router.post('/refresh', refreshLimiter, verifyOriginOrSameSite, authController.refresh);
-router.post('/logout', authController.logout);
+router.post('/logout', verifyOriginOrSameSite, authController.logout);
 router.get('/me', protect, authController.me);
 router.post('/otp/request', otpRequestLimiter, validate(requestOtpSchema), authController.requestOtp);
 router.post('/otp/verify', otpVerifyLimiter, validate(verifyOtpSchema), authController.verifyOtp);

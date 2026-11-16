@@ -134,6 +134,12 @@ export const updateSettingsSchema = {
           women: z.string().url().or(z.literal('')).optional(),
           kids: z.string().url().or(z.literal('')).optional(),
         }).optional(),
+        styles: z.object({
+          wayfarer: z.string().url().or(z.literal('')).optional(),
+          round: z.string().url().or(z.literal('')).optional(),
+          rectangle: z.string().url().or(z.literal('')).optional(),
+          catEye: z.string().url().or(z.literal('')).optional(),
+        }).optional(),
       })
       .optional(),
     trustBenefits: z

@@ -69,6 +69,7 @@ const orderSchema = new mongoose.Schema(
       method: { type: String, enum: Object.values(PAYMENT_METHOD), required: true },
       status: { type: String, enum: Object.values(PAYMENT_STATUS), default: PAYMENT_STATUS.PENDING },
       transactionId: { type: String },
+      gatewayOrderId: { type: String },
       paidAt: { type: Date },
       provider: { type: String, default: 'mock' },
     },

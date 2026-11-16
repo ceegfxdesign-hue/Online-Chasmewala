@@ -205,6 +205,12 @@ const settingsSchema = new mongoose.Schema(
         women: { type: String, default: '' },
         kids: { type: String, default: '' },
       },
+      styles: {
+        wayfarer: { type: String, default: '' },
+        round: { type: String, default: '' },
+        rectangle: { type: String, default: '' },
+        catEye: { type: String, default: '' },
+      },
     },
     trustBenefits: {
       type: [trustBenefitSchema],

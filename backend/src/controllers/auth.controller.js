@@ -34,7 +34,9 @@ export const authController = {
   logout: asyncHandler(async (req, res) => {
     const token = req.cookies?.[REFRESH_COOKIE];
     await authService.logout(req.user?._id, token);
-    res.clearCookie(REFRESH_COOKIE, { path: '/' });
+    const cookieOptions = refreshCookieOptions();
+    delete cookieOptions.maxAge;
+    res.clearCookie(REFRESH_COOKIE, { ...cookieOptions, path: '/' });
     return sendSuccess(res, { message: 'Signed out' });
   }),
 

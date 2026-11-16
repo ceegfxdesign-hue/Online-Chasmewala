@@ -95,21 +95,13 @@ class RazorpayPaymentProvider {
   /**
    * Cryptographically verify Razorpay payment signature.
    */
-  async capture({ orderNumber, method, token, amount }) {
+  async capture({ orderNumber, method, token, amount, expectedOrderId, currency = 'INR' }) {
     if (!token) {
       return { status: 'failed', transactionId: null, provider: 'razorpay', reason: 'Missing payment token' };
     }
 
-    let payload = token;
-    if (typeof token === 'string') {
-      try {
-        payload = JSON.parse(token);
-      } catch {
-        payload = { razorpay_payment_id: token };
-      }
-    }
-
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = payload;
+    const payload = parseRazorpayPaymentToken(token);
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = payload || {};
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return {
         status: 'failed',
@@ -130,7 +122,14 @@ class RazorpayPaymentProvider {
       .update(`${razorpay_order_id}|${razorpay_payment_id}`)
       .digest('hex');
 
-    if (expectedSignature !== razorpay_signature) {
+    const supplied = Buffer.from(String(razorpay_signature), 'hex');
+    const expected = Buffer.from(expectedSignature, 'hex');
+    if (
+      !/^[a-f0-9]{64}$/i.test(razorpay_signature) ||
+      supplied.length !== expected.length ||
+      !crypto.timingSafeEqual(supplied, expected) ||
+      razorpay_order_id !== expectedOrderId
+    ) {
       return {
         status: 'failed',
         transactionId: razorpay_payment_id,
@@ -139,10 +138,50 @@ class RazorpayPaymentProvider {
       };
     }
 
+    // A valid signature binds the gateway IDs, but it does not prove that the
+    // payment was captured for this exact order total. Verify the provider's
+    // canonical payment and order records before treating it as paid.
+    let payment;
+    let gatewayOrder;
+    try {
+      const client = this.getClient();
+      [payment, gatewayOrder] = await Promise.all([
+        client.payments.fetch(razorpay_payment_id),
+        client.orders.fetch(razorpay_order_id),
+      ]);
+    } catch {
+      throw new ApiError(502, 'Unable to verify payment with the payment provider. Please retry.');
+    }
+
+    const expectedAmount = Math.round(Number(amount) * 100);
+    if (
+      !Number.isSafeInteger(expectedAmount) ||
+      expectedAmount <= 0 ||
+      payment.id !== razorpay_payment_id ||
+      payment.order_id !== expectedOrderId ||
+      payment.status !== 'captured' ||
+      payment.captured !== true ||
+      payment.amount !== expectedAmount ||
+      payment.currency !== currency.toUpperCase() ||
+      gatewayOrder.id !== expectedOrderId ||
+      gatewayOrder.status !== 'paid' ||
+      gatewayOrder.amount !== expectedAmount ||
+      gatewayOrder.currency !== currency.toUpperCase()
+    ) {
+      return {
+        status: 'failed',
+        transactionId: razorpay_payment_id,
+        provider: 'razorpay',
+        reason: 'Payment does not match the pending order',
+      };
+    }
+
     return {
       status: 'paid',
       transactionId: razorpay_payment_id,
       orderId: razorpay_order_id,
+      amount: expectedAmount,
+      currency: currency.toUpperCase(),
       provider: 'razorpay',
       paidAt: new Date(),
     };
@@ -166,6 +205,17 @@ class RazorpayPaymentProvider {
     } catch (err) {
       throw new ApiError(502, `Razorpay refund failed: ${err.error?.description || err.message}`);
     }
+  }
+}
+
+export function parseRazorpayPaymentToken(token) {
+  if (typeof token !== 'string' || token.length > 4096) return null;
+  try {
+    const value = JSON.parse(token);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return value;
+  } catch {
+    return null;
   }
 }
 

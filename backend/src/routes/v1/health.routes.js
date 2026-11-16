@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { sendSuccess } from '../../utils/ApiResponse.js';
-import { dbStatus } from '../../config/db.js';
 
 const router = Router();
 
@@ -13,9 +12,7 @@ router.get('/', (req, res) =>
     message: 'Online Chasmewala API is healthy',
     data: {
       status: 'ok',
-      uptime: Number(process.uptime().toFixed(2)),
       timestamp: new Date().toISOString(),
-      db: dbStatus(),
     },
   })
 );

@@ -6,7 +6,7 @@ Online Chasmewala is designed to deploy as three independent pieces: **database*
 ## 0. MongoDB Atlas
 
 1. Create a free cluster at <https://www.mongodb.com/atlas>.
-2. Add a database user and allow-list your backend host IP (or `0.0.0.0/0` for testing).
+2. Add a least-privilege database user and allow-list only the backend host's outbound IP addresses.
 3. Copy the connection string and set it as `MONGODB_URI` on the backend host.
 4. Run the seed once against the cluster if you want demo data:
    `MONGODB_URI="<atlas-uri>" npm run seed`.
@@ -43,8 +43,12 @@ configured in `frontend/nginx.conf`).
 docker compose up --build -d
 ```
 
-Brings up `mongo`, `backend`, and `frontend`. Override secrets via an `.env` file next to
-`docker-compose.yml` or your orchestrator's secret store.
+Brings up `mongo`, `backend`, and `frontend`. Copy the root `.env.example` to `.env`, replace every
+required placeholder with unique values, and keep `.env` out of Git. Use hexadecimal passwords for
+the Compose MongoDB users so the connection URI is unambiguous. MongoDB authentication is enabled,
+the application receives a `readWrite` user, MongoDB is not published to a host port, and the web
+ports bind to loopback. The Mongo initialization script runs only for a new empty data volume; an
+existing volume must have the application user provisioned by an administrator before upgrading.
 
 ## CI/CD
 

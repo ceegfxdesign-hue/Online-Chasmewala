@@ -3,6 +3,68 @@ import { PAYMENT_METHOD } from '../constants/index.js';
 
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id');
 
+const prescriptionValues = z
+  .record(z.string().regex(/^[a-zA-Z0-9:_-]{1,64}$/), z.string().max(180))
+  .refine((values) => Object.keys(values).length <= 40, 'Too many prescription values');
+const prescriptionEyeValues = z
+  .record(z.string().max(24), z.string().max(24))
+  .refine((values) => Object.keys(values).length <= 24, 'Too many eye prescription values');
+
+const manualPrescription = z.object({
+  method: z.literal('manual'),
+  values: prescriptionValues.optional(),
+  rightEye: prescriptionEyeValues.optional(),
+  leftEye: prescriptionEyeValues.optional(),
+  pd: z.string().max(24).optional(),
+});
+
+const uploadPrescription = z.object({
+  method: z.literal('upload'),
+  fileName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .transform((name) => name.replace(/[\\/\r\n\0]/g, '_')),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']).optional(),
+  fileData: z.string().max(2_800_000).optional(),
+});
+
+const prescription = z
+  .discriminatedUnion('method', [
+    manualPrescription,
+    uploadPrescription,
+    z.object({ method: z.literal('later') }),
+  ])
+  .superRefine((value, ctx) => {
+    if (value.method !== 'upload') return;
+    if (!value.fileData && !value.mimeType) return; // Contact-lens flow currently stores filename only.
+    if (!value.fileData || !value.mimeType) {
+      ctx.addIssue({ code: 'custom', message: 'Prescription file data and MIME type must be supplied together' });
+      return;
+    }
+
+    const match = /^data:([\w.+-]+\/[\w.+-]+);base64,([a-zA-Z0-9+/]*={0,2})$/.exec(value.fileData);
+    if (!match || match[1] !== value.mimeType) {
+      ctx.addIssue({ code: 'custom', message: 'Invalid prescription file data' });
+      return;
+    }
+    const bytes = Buffer.from(match[2], 'base64');
+    if (bytes.length === 0 || bytes.length > 2 * 1024 * 1024) {
+      ctx.addIssue({ code: 'custom', message: 'Prescription files must be no larger than 2 MB' });
+      return;
+    }
+    const validContent = {
+      'image/jpeg': bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff,
+      'image/png': bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+      'image/webp': bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP',
+      'image/gif': ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6)),
+      'application/pdf': bytes.toString('ascii', 0, 5) === '%PDF-',
+    }[value.mimeType];
+    if (!validContent) ctx.addIssue({ code: 'custom', message: 'Prescription file content does not match its type' });
+  })
+  .optional();
+
 const lensOption = z
   .object({
     type: z.string(),
@@ -21,7 +83,7 @@ export const addCartItemSchema = {
     color: z.string().optional(),
     quantity: z.number().int().min(1).max(20).default(1),
     lensOption,
-    prescription: z.any().optional(),
+    prescription,
   }),
 };
 
@@ -42,7 +104,7 @@ export const mergeCartSchema = {
           color: z.string().optional(),
           quantity: z.number().int().min(1).optional(),
           lensOption,
-          prescription: z.any().optional(),
+          prescription,
         })
       )
       .default([]),
@@ -82,7 +144,7 @@ export const createOrderSchema = {
     deliveryMethod: z.enum(['standard', 'express']).default('standard'),
     couponCode: z.string().optional(),
     paymentMethod: z.enum(Object.values(PAYMENT_METHOD)),
-    paymentToken: z.string().optional(),
+    paymentToken: z.string().max(4096).optional(),
   }),
 };
 

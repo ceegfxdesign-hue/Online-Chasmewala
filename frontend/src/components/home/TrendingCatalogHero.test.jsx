@@ -39,4 +39,15 @@ describe('TrendingCatalogHero', () => {
     expect(screen.getByRole('region', { name: 'Featured banners' })).toBeInTheDocument();
     expect(screen.queryByAltText(/Gold and transparent prescription eyeglasses/i)).not.toBeInTheDocument();
   });
+
+  it('renders navigation controls and indicator tabs when multiple banners are present', () => {
+    renderHero([
+      { _id: 'hero-one', title: 'Banner 1', image: '/banner1.jpg' },
+      { _id: 'hero-two', title: 'Banner 2', image: '/banner2.jpg' },
+    ]);
+    expect(screen.getByRole('button', { name: 'Previous banner' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next banner' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Show banner 1: Banner 1' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Show banner 2: Banner 2' })).toBeInTheDocument();
+  });
 });

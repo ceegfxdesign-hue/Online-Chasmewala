@@ -90,15 +90,19 @@ export const authService = {
   },
 
   async logout(userId, refreshToken) {
-    if (!userId) return;
+    if (!refreshToken) return;
+    let decoded;
+    try {
+      decoded = verifyRefreshToken(refreshToken);
+    } catch {
+      return;
+    }
+    if (!decoded?.sub || (userId && String(userId) !== String(decoded.sub))) return;
+    userId = decoded.sub;
     const user = await userRepository.findAuthById(userId);
     if (!user) return;
-    if (refreshToken) {
-      const hashed = hashToken(refreshToken);
-      user.refreshTokens = (user.refreshTokens || []).filter((t) => t !== hashed);
-    } else {
-      user.refreshTokens = [];
-    }
+    const hashed = hashToken(refreshToken);
+    user.refreshTokens = (user.refreshTokens || []).filter((t) => t !== hashed);
     await user.save();
   },
 
@@ -115,7 +119,7 @@ export const authService = {
     const user = await userRepository
       .findByEmail(email)
       .select('+otpHash +otpExpiresAt +otpAttempts');
-    if (!user) throw ApiError.notFound('No account found for this email');
+    if (!user) return { sent: true };
 
     const code = generateOtp(6);
     user.otpHash = hashToken(code);

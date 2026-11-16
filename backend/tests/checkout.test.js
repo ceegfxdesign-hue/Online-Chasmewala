@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from '@jest/globals';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { seedAll } from '../src/utils/seedData.js';
+import { Product } from '../src/models/Product.js';
 
 const app = createApp();
 
@@ -14,6 +15,11 @@ async function demoToken() {
 
 async function firstInStockProduct() {
   const res = await request(app).get('/api/v1/products?inStock=true&limit=1');
+  return res.body.data[0];
+}
+
+async function firstFrameProduct() {
+  const res = await request(app).get('/api/v1/products?category=eyeglasses&inStock=true&limit=1');
   return res.body.data[0];
 }
 
@@ -39,15 +45,56 @@ describe('Cart & checkout flow', () => {
   const auth = () => ({ Authorization: `Bearer ${token}` });
 
   it('retains lens package metadata and uploaded prescriptions through cart and order', async () => {
-    const lensOption = { type: 'single-vision:anti-glare', baseType: 'single-vision', packageId: 'anti-glare', label: 'With Power · Anti-Glare', subtitle: 'Custom coating', price: 0 };
-    const prescription = { method: 'upload', fileName: 'eye.pdf', mimeType: 'application/pdf', fileData: 'data:application/pdf;base64,c2FtcGxl' };
-    const cart = await request(app).post('/api/v1/cart/items').set(auth()).send({ productId: product._id, quantity: 1, lensOption, prescription });
+    const frame = await firstFrameProduct();
+    const lensOption = { type: 'single-vision:anti-glare', baseType: 'single-vision', packageId: 'anti-glare', label: 'With Power · Anti-Glare', subtitle: 'Custom coating', price: 5000 };
+    const prescription = { method: 'upload', fileName: 'eye.pdf', mimeType: 'application/pdf', fileData: `data:application/pdf;base64,${Buffer.from('%PDF-1.4\nsample').toString('base64')}` };
+    const cart = await request(app).post('/api/v1/cart/items').set(auth()).send({ productId: frame._id, quantity: 1, lensOption, prescription });
     expect(cart.status).toBe(200);
     expect(cart.body.data.items[0].lensOption.packageId).toBe('anti-glare');
     const order = await request(app).post('/api/v1/orders').set(auth()).send({ shippingAddress: address, paymentMethod: 'cod' });
     expect(order.status).toBe(201);
     expect(order.body.data.items[0].prescription.fileData).toBe(prescription.fileData);
     expect(order.body.data.items[0].lensOption.baseType).toBe('single-vision');
+    expect(order.body.data.items[0].lensOption.price).toBe(0);
+  });
+
+  it('derives lens prices from server configuration instead of client values', async () => {
+    const frame = await firstFrameProduct();
+    const cart = await request(app)
+      .post('/api/v1/cart/items')
+      .set(auth())
+      .send({
+        productId: frame._id,
+        quantity: 1,
+        lensOption: {
+          type: 'single-vision:blu-thin',
+          baseType: 'single-vision',
+          packageId: 'blu-thin',
+          label: 'Free lenses',
+          price: 0,
+        },
+      });
+
+    expect(cart.status).toBe(200);
+    expect(cart.body.data.items[0].lensOption.price).toBe(1200);
+    expect(cart.body.data.items[0].lensOption.label).not.toBe('Free lenses');
+  });
+
+  it('rejects prescription payloads with mismatched file content', async () => {
+    const response = await request(app)
+      .post('/api/v1/cart/items')
+      .set(auth())
+      .send({
+        productId: product._id,
+        quantity: 1,
+        prescription: {
+          method: 'upload',
+          fileName: 'fake.pdf',
+          mimeType: 'application/pdf',
+          fileData: 'data:application/pdf;base64,aGVsbG8=',
+        },
+      });
+    expect(response.status).toBe(422);
   });
 
   it('requires auth for the cart', async () => {
@@ -136,6 +183,29 @@ describe('Cart & checkout flow', () => {
     // Appears in my orders.
     const mine = await request(app).get('/api/v1/orders').set(auth());
     expect(mine.body.data.length).toBe(1);
+  });
+
+  it('does not oversell when two users check out the last unit concurrently', async () => {
+    const secondUser = await request(app)
+      .post('/api/v1/auth/register')
+      .send({ name: 'Second User', email: 'second@example.com', password: 'Secret@123' });
+    const secondToken = secondUser.body.data.accessToken;
+    await Product.updateOne({ _id: product._id }, { $set: { stock: 1 } });
+    await request(app).post('/api/v1/cart/items').set(auth()).send({ productId: product._id, quantity: 1 });
+    await request(app)
+      .post('/api/v1/cart/items')
+      .set({ Authorization: `Bearer ${secondToken}` })
+      .send({ productId: product._id, quantity: 1 });
+
+    const place = (token) =>
+      request(app)
+        .post('/api/v1/orders')
+        .set({ Authorization: `Bearer ${token}` })
+        .send({ shippingAddress: address, paymentMethod: 'card', paymentToken: 'tok_ok' });
+    const responses = await Promise.all([place(token), place(secondToken)]);
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(1);
+    expect(responses.every((response) => [201, 409].includes(response.status))).toBe(true);
+    expect((await Product.findById(product._id)).stock).toBe(0);
   });
 
   it('fails the order when payment is declined (tok_fail)', async () => {

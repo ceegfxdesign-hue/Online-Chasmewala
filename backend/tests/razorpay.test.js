@@ -61,6 +61,8 @@ describe('Razorpay payment integration & signature verification', () => {
   it('verifies valid HMAC-SHA256 signature correctly with RazorpayPaymentProvider', async () => {
     const testSecret = 'rzp_test_secret_for_unit_tests_123456';
     const originalSecret = process.env.RAZORPAY_KEY_SECRET;
+    const originalKeyId = process.env.RAZORPAY_KEY_ID;
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_key_id';
     process.env.RAZORPAY_KEY_SECRET = testSecret;
 
     try {
@@ -73,10 +75,28 @@ describe('Razorpay payment integration & signature verification', () => {
 
       const { providers } = await import('../src/services/providers/paymentProvider.js');
       const rzpInstance = providers.razorpay;
+      rzpInstance.client = {
+        payments: {
+          fetch: async (id) => ({
+            id,
+            order_id: orderId,
+            status: 'captured',
+            captured: true,
+            amount: 5000,
+            currency: 'INR',
+          }),
+        },
+        orders: {
+          fetch: async (id) => ({ id, status: 'paid', amount: 5000, currency: 'INR' }),
+        },
+      };
 
       const successResult = await rzpInstance.capture({
         orderNumber: 'OC-TEST-001',
         method: 'card',
+        expectedOrderId: orderId,
+        amount: 50,
+        currency: 'INR',
         token: JSON.stringify({
           razorpay_order_id: orderId,
           razorpay_payment_id: paymentId,
@@ -87,6 +107,42 @@ describe('Razorpay payment integration & signature verification', () => {
       expect(successResult.status).toBe('paid');
       expect(successResult.transactionId).toBe(paymentId);
       expect(successResult.provider).toBe('razorpay');
+
+      const wrongOrder = await rzpInstance.capture({
+        orderNumber: 'OC-OTHER-002',
+        method: 'card',
+        expectedOrderId: 'order_other_123',
+        amount: 50,
+        currency: 'INR',
+        token: JSON.stringify({
+          razorpay_order_id: orderId,
+          razorpay_payment_id: paymentId,
+          razorpay_signature: validSignature,
+        }),
+      });
+      expect(wrongOrder.status).toBe('failed');
+
+      rzpInstance.client.payments.fetch = async (id) => ({
+        id,
+        order_id: orderId,
+        status: 'captured',
+        captured: true,
+        amount: 100,
+        currency: 'INR',
+      });
+      const wrongAmount = await rzpInstance.capture({
+        orderNumber: 'OC-TEST-001',
+        method: 'card',
+        expectedOrderId: orderId,
+        amount: 50,
+        currency: 'INR',
+        token: JSON.stringify({
+          razorpay_order_id: orderId,
+          razorpay_payment_id: paymentId,
+          razorpay_signature: validSignature,
+        }),
+      });
+      expect(wrongAmount.status).toBe('failed');
 
       // Tampered / invalid signature
       const tamperedResult = await rzpInstance.capture({
@@ -115,6 +171,9 @@ describe('Razorpay payment integration & signature verification', () => {
       expect(missingResult.reason).toBe('Missing Razorpay verification parameters');
     } finally {
       process.env.RAZORPAY_KEY_SECRET = originalSecret;
+      process.env.RAZORPAY_KEY_ID = originalKeyId;
+      const { providers } = await import('../src/services/providers/paymentProvider.js');
+      providers.razorpay.client = null;
     }
   });
 });

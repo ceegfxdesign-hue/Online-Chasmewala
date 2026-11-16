@@ -14,3 +14,5 @@ export { Return } from './Return.js';
 export { RecentlyViewed } from './RecentlyViewed.js';
 export { Inventory } from './Inventory.js';
 export { Settings } from './Settings.js';
+export { PaymentIntent } from './PaymentIntent.js';
+export { PaymentReceipt } from './PaymentReceipt.js';

@@ -409,6 +409,7 @@ export function BannersPage() {
               label="Desktop banner image URL"
               defaultValue={editing?.image}
               placeholder="https://example.com/banner-desktop.jpg"
+              helper="Used on PC and desktops (uniform size across all PC banners). Recommended ratio: 1920×700 to 1920×800."
               required
             />
           </div>
@@ -418,7 +419,7 @@ export function BannersPage() {
               label="Mobile banner image URL (optional)"
               defaultValue={editing?.mobileImage}
               placeholder="https://example.com/banner-mobile.jpg"
-              helper="If empty, the desktop image is also used on phones and tablets."
+              helper="Used on mobile screens (uniform size across all mobile banners). Recommended ratio: 800×800 to 1080×1080 (square/portrait). If empty, desktop image is used."
             />
           </div>
           <Input
@@ -433,11 +434,12 @@ export function BannersPage() {
             label="Placement"
             defaultValue={editing?.placement || 'hero'}
             options={[
-              { value: 'hero', label: 'Homepage hero' },
+              { value: 'hero', label: 'Homepage hero (Main carousel)' },
               { value: 'secondary', label: 'Secondary banner' },
               { value: 'strip', label: 'Promotional strip' },
               { value: 'category', label: 'Category banner' },
             ]}
+            helper="Choose 'Homepage hero' to display this banner in the main storefront hero slider."
           />
           <Input
             name="order"
@@ -648,6 +650,12 @@ export function SettingsPage() {
         women: (body.sunglassesWomenImage || '').trim(),
         kids: (body.sunglassesKidsImage || '').trim(),
       },
+      styles: {
+        wayfarer: (body.stylesWayfarerImage || '').trim(),
+        round: (body.stylesRoundImage || '').trim(),
+        rectangle: (body.stylesRectangleImage || '').trim(),
+        catEye: (body.stylesCatEyeImage || '').trim(),
+      },
     };
     body.trustBenefits = trustBenefitItems.map(({ title: benefitTitle, subtitle }) => ({
       title: benefitTitle.trim(),
@@ -665,6 +673,10 @@ export function SettingsPage() {
       'sunglassesMenImage',
       'sunglassesWomenImage',
       'sunglassesKidsImage',
+      'stylesWayfarerImage',
+      'stylesRoundImage',
+      'stylesRectangleImage',
+      'stylesCatEyeImage',
     ].forEach((key) => delete body[key]);
 
     try {
@@ -832,6 +844,11 @@ export function SettingsPage() {
             <Input name="sunglassesWomenImage" label="Women image URL" type="url" defaultValue={data?.homeCategoryImages?.sunglasses?.women} placeholder="https://example.com/sunglasses-women.jpg" />
             <Input name="sunglassesKidsImage" label="Kids image URL" type="url" defaultValue={data?.homeCategoryImages?.sunglasses?.kids} placeholder="https://example.com/sunglasses-kids.jpg" />
             <div />
+            <div className="md:col-span-2"><p className="text-sm font-semibold text-navy-800">Shop by style (Frame shapes)</p></div>
+            <Input name="stylesWayfarerImage" label="Wayfarer image URL" type="url" defaultValue={data?.homeCategoryImages?.styles?.wayfarer} placeholder="https://example.com/wayfarer.jpg" />
+            <Input name="stylesRoundImage" label="Round image URL" type="url" defaultValue={data?.homeCategoryImages?.styles?.round} placeholder="https://example.com/round.jpg" />
+            <Input name="stylesRectangleImage" label="Rectangle image URL" type="url" defaultValue={data?.homeCategoryImages?.styles?.rectangle} placeholder="https://example.com/rectangle.jpg" />
+            <Input name="stylesCatEyeImage" label="Cat-eye image URL" type="url" defaultValue={data?.homeCategoryImages?.styles?.catEye} placeholder="https://example.com/cat-eye.jpg" />
 
             <div className="md:col-span-2"><Button type="submit" loading={saving} leftIcon={<FiCheck />}>Save settings</Button></div>
           </form>

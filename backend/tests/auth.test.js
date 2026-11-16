@@ -113,6 +113,32 @@ describe('Auth flow', () => {
     expect(res.status).toBe(401);
   });
 
+  it('revokes the refresh token on logout so it cannot be replayed', async () => {
+    const reg = await register();
+    const cookie = reg.headers['set-cookie'];
+    const logout = await request(app).post('/api/v1/auth/logout').set('Cookie', cookie);
+    expect(logout.status).toBe(200);
+
+    const refresh = await request(app).post('/api/v1/auth/refresh').set('Cookie', cookie);
+    expect(refresh.status).toBe(401);
+  });
+
+  it('does not reveal whether an email address has an account through OTP requests', async () => {
+    await register();
+    const send = jest.spyOn(otpProvider, 'send').mockResolvedValue({ delivered: true });
+    const known = await request(app)
+      .post('/api/v1/auth/otp/request')
+      .send({ email: validUser.email, purpose: 'reset' });
+    const unknown = await request(app)
+      .post('/api/v1/auth/otp/request')
+      .send({ email: 'unknown@example.com', purpose: 'reset' });
+
+    expect(known.status).toBe(200);
+    expect(unknown.status).toBe(200);
+    expect(known.body).toEqual(unknown.body);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes the session using the refresh cookie and rotates it', async () => {
     const reg = await register();
     const cookie = reg.headers['set-cookie'];
