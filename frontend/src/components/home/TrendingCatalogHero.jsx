@@ -64,20 +64,18 @@ const toHeroSlide = (banner, index) => ({
 
 function BannerImage({ slide }) {
   const image = (
-    <picture className="block h-full w-full">
+    <picture className="block w-full">
       {slide.mobileImage && <source media="(max-width: 639px)" srcSet={slide.mobileImage} />}
       <img
         src={slide.image}
-        width="1980"
-        height="800"
         alt={slide.imageAlt}
         {...HERO_IMAGE_PRIORITY}
-        className="catalog-hero-image block h-full w-full object-cover object-center"
+        className="catalog-hero-image block h-auto w-full"
       />
     </picture>
   );
   if (!slide.destination) return image;
-  const className = 'block h-full w-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-brand-500';
+  const className = 'block w-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-brand-500';
   const ariaLabel = `Open banner destination: ${slide.label}`;
   return slide.destination.type === 'internal'
     ? <Link to={slide.destination.value} aria-label={ariaLabel} className={className}>{image}</Link>
@@ -122,7 +120,7 @@ export function TrendingCatalogHero() {
   }, [safeActiveIndex, slides.length]);
 
   return (
-    <section aria-label="Featured banners" className="catalog-hero relative h-[24rem] w-full overflow-hidden bg-surface sm:h-[28rem] lg:h-[32rem] xl:h-[34rem]">
+    <section aria-label="Featured banners" className="catalog-hero relative w-full overflow-hidden bg-surface">
       {activeSlide ? (
         <>
           <BannerImage key={activeSlide.id} slide={activeSlide} />
@@ -132,22 +130,22 @@ export function TrendingCatalogHero() {
                 type="button"
                 aria-label="Previous banner"
                 onClick={() => setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-                className="absolute left-3 top-1/2 z-20 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-navy-900/40 text-white backdrop-blur-sm transition-all hover:bg-navy-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:left-5"
+                className="absolute left-2 top-1/2 z-20 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-navy-900/40 text-white backdrop-blur-sm transition-all hover:bg-navy-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:left-5 sm:h-10 sm:w-10"
               >
-                <FiChevronLeft className="h-6 w-6" aria-hidden="true" />
+                <FiChevronLeft className="h-4 w-4 sm:h-6 sm:w-6" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 aria-label="Next banner"
                 onClick={() => setActiveIndex((prev) => (prev + 1) % slides.length)}
-                className="absolute right-3 top-1/2 z-20 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-navy-900/40 text-white backdrop-blur-sm transition-all hover:bg-navy-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:right-5"
+                className="absolute right-2 top-1/2 z-20 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-navy-900/40 text-white backdrop-blur-sm transition-all hover:bg-navy-900/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:right-5 sm:h-10 sm:w-10"
               >
-                <FiChevronRight className="h-6 w-6" aria-hidden="true" />
+                <FiChevronRight className="h-4 w-4 sm:h-6 sm:w-6" aria-hidden="true" />
               </button>
               <div
                 role="tablist"
                 aria-label="Choose a featured banner"
-                className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-navy-900/40 px-3 py-1.5 backdrop-blur-sm"
+                className="absolute bottom-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-navy-900/40 px-2.5 py-1 backdrop-blur-sm sm:bottom-4 sm:gap-2 sm:px-3 sm:py-1.5"
               >
                 {slides.map((slide, index) => {
                   const isActive = index === safeActiveIndex;
@@ -161,8 +159,8 @@ export function TrendingCatalogHero() {
                       onClick={() => setActiveIndex(index)}
                       className={`rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                         isActive
-                          ? 'h-2.5 w-6 bg-white'
-                          : 'h-2.5 w-2.5 bg-white/50 hover:bg-white/80'
+                          ? 'h-2 w-5 bg-white sm:h-2.5 sm:w-6'
+                          : 'h-2 w-2 bg-white/50 hover:bg-white/80 sm:h-2.5 sm:w-2.5'
                       }`}
                     />
                   );
@@ -172,7 +170,7 @@ export function TrendingCatalogHero() {
           )}
         </>
       ) : (
-        <div className="h-full w-full animate-pulse bg-navy-100/50" />
+        <div className="aspect-[9/16] w-full animate-pulse bg-navy-100/50 sm:aspect-[3/1]" />
       )}
     </section>
   );

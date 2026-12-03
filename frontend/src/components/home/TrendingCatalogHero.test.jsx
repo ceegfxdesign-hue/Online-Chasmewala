@@ -23,6 +23,8 @@ describe('TrendingCatalogHero', () => {
     expect(link).toHaveAttribute('href', '/products?category=eyeglasses');
     expect(link).toContainElement(screen.getByAltText('Autumn eyewear offer'));
     expect(screen.getByAltText('Autumn eyewear offer')).not.toHaveClass('animate-catalog-pan');
+    expect(screen.getByAltText('Autumn eyewear offer')).not.toHaveClass('object-cover');
+    expect(screen.getByAltText('Autumn eyewear offer')).toHaveClass('h-auto', 'w-full');
     expect(screen.queryByText('This must not render')).not.toBeInTheDocument();
     expect(screen.queryByText('This button must not render')).not.toBeInTheDocument();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
