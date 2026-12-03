@@ -22,7 +22,7 @@ export const productApi = baseApi.injectEndpoints({
     }),
 
     getCollections: builder.query({
-      query: () => ({ url: '/products/collections' }),
+      query: (seed) => ({ url: '/products/collections', params: seed ? { seed } : undefined }),
       transformResponse: (res) => res.data,
       providesTags: [{ type: 'Product', id: 'COLLECTIONS' }],
       // Home collection data is reused while customers navigate around the

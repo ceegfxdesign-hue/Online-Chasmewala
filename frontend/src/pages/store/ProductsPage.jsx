@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { SORT_OPTIONS, PRICE_BOUNDS } from '@/constants/filters';
 import { titleCase } from '@/lib/format';
 import { absoluteUrl } from '@/lib/seo';
+import { getVisitSeed } from '@/lib/visitSeed';
 import { ROUTES } from '@/constants/routes';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 
@@ -28,13 +29,23 @@ export default function ProductsPage() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
 
+  const visitSeed = getVisitSeed();
   const filters = useMemo(() => Object.fromEntries(searchParams.entries()), [searchParams]);
+  const activeSort = filters.sort || 'random';
+  const sortOptions = useMemo(
+    () => SORT_OPTIONS.filter((o) => o.value !== 'relevance' || Boolean(filters.search) || activeSort === 'relevance'),
+    [filters.search, activeSort]
+  );
   const queryParams = useMemo(() => {
     const p = { ...filters };
     p.page = filters.page || 1;
     p.limit = 12;
+    if (!filters.sort || filters.sort === 'random') {
+      p.sort = 'random';
+      p.seed = visitSeed;
+    }
     return p;
-  }, [filters]);
+  }, [filters, visitSeed]);
 
   const { data, isFetching, isError } = useGetProductsQuery(queryParams);
   const shouldLoadFilters = isDesktop || mobileFiltersOpen;
@@ -88,7 +99,7 @@ export default function ProductsPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const setSort = (e) => onSet('sort', e.target.value);
+  const setSort = (e) => onSet('sort', e.target.value === 'random' ? '' : e.target.value);
 
   // Active filter chips
   const activeChips = useMemo(() => {
@@ -188,12 +199,12 @@ export default function ProductsPage() {
 
             <div className="relative min-w-0 flex-1 sm:flex-none">
               <select
-                value={filters.sort || 'relevance'}
+                value={activeSort}
                 onChange={setSort}
                 aria-label="Sort products"
                 className="h-11 w-full appearance-none rounded-xl border border-navy-200 bg-surface pl-4 pr-10 text-sm font-medium text-navy-700 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40 sm:w-auto"
               >
-                {SORT_OPTIONS.map((o) => (
+                {sortOptions.map((o) => (
                   <option key={o.value} value={o.value}>
                     Sort: {o.label}
                   </option>

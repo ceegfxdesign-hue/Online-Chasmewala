@@ -14,11 +14,10 @@ export const productController = {
   }),
 
   collections: asyncHandler(async (req, res) => {
-    const data = await productService.collections();
-    // Curated storefront data changes only when an admin updates products.
-    // Short shared/browser caching removes repeat database work while stale
-    // content can be displayed immediately during a background revalidation.
-    res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    const data = await productService.collections(req.query);
+    // Randomize per-visit when a seed is supplied; cache only within that seed
+    // so full page refreshes and unseeded requests always get fresh ordering.
+    res.set('Cache-Control', req.query.seed ? 'private, max-age=300' : 'no-store');
     return sendSuccess(res, { data });
   }),
 

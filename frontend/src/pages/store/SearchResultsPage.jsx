@@ -11,6 +11,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { Button } from '@/components/ui/Button';
 import { SORT_OPTIONS } from '@/constants/filters';
 import { staggerContainer } from '@/lib/motion';
+import { getVisitSeed } from '@/lib/visitSeed';
 import { ROUTES } from '@/constants/routes';
 
 export default function SearchResultsPage() {
@@ -18,8 +19,13 @@ export default function SearchResultsPage() {
   const q = searchParams.get('q') || '';
   const sort = searchParams.get('sort') || 'relevance';
   const page = Number(searchParams.get('page')) || 1;
+  const visitSeed = getVisitSeed();
 
-  const params = useMemo(() => ({ search: q, sort, page, limit: 12 }), [q, sort, page]);
+  const params = useMemo(() => {
+    const p = { search: q, sort, page, limit: 12 };
+    if (sort === 'random') p.seed = visitSeed;
+    return p;
+  }, [q, sort, page, visitSeed]);
   const { data, isFetching } = useGetProductsQuery(params, { skip: !q });
 
   const items = data?.items || [];

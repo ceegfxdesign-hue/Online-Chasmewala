@@ -81,6 +81,96 @@ describe('Catalog API', () => {
     expect(res.body.data.bestSellers.length).toBeGreaterThan(0);
   });
 
+  it('randomizes default product listings per seed while keeping pagination and filtered relative order stable', async () => {
+    const [seedARes, seedARepeatRes, seedBRes] = await Promise.all([
+      request(app).get('/api/v1/products?limit=60&seed=visit-alpha'),
+      request(app).get('/api/v1/products?limit=60&seed=visit-alpha'),
+      request(app).get('/api/v1/products?limit=60&seed=visit-beta'),
+    ]);
+
+    expect(seedARes.status).toBe(200);
+    expect(seedARepeatRes.status).toBe(200);
+    expect(seedBRes.status).toBe(200);
+
+    const idsA = seedARes.body.data.map((p) => p._id);
+    const idsARepeat = seedARepeatRes.body.data.map((p) => p._id);
+    const idsB = seedBRes.body.data.map((p) => p._id);
+
+    expect(idsA).toEqual(idsARepeat);
+    expect(idsA).not.toEqual(idsB);
+    expect(new Set(idsA)).toEqual(new Set(idsB));
+
+    // Pagination must slice the seeded random order without duplicates or reshuffling
+    const [page1, page2, page3, page4] = await Promise.all([
+      request(app).get('/api/v1/products?page=1&limit=8&seed=visit-alpha'),
+      request(app).get('/api/v1/products?page=2&limit=8&seed=visit-alpha'),
+      request(app).get('/api/v1/products?page=3&limit=8&seed=visit-alpha'),
+      request(app).get('/api/v1/products?page=4&limit=8&seed=visit-alpha'),
+    ]);
+    const pagedIds = [
+      ...page1.body.data,
+      ...page2.body.data,
+      ...page3.body.data,
+      ...page4.body.data,
+    ].map((p) => p._id);
+    expect(pagedIds).toEqual(idsA);
+
+    // Filtering while using default sort must preserve the exact same relative order
+    const filteredRes = await request(app).get('/api/v1/products?category=sunglasses&limit=60&seed=visit-alpha');
+    expect(filteredRes.status).toBe(200);
+    const filteredIds = filteredRes.body.data.map((p) => p._id);
+    const expectedRelative = idsA.filter((id) => filteredIds.includes(id));
+    expect(filteredIds).toEqual(expectedRelative);
+  });
+
+  it('randomizes homepage collections across the full eligible set per seed', async () => {
+    const token = await adminToken();
+    const [cats, brands] = await Promise.all([
+      request(app).get('/api/v1/categories'),
+      request(app).get('/api/v1/brands'),
+    ]);
+    const categoryId = cats.body.data[0]._id;
+    const brandId = brands.body.data[0]._id;
+
+    // Seed data has fewer than 12 trending items; add 12 more so the eligible set exceeds the 12-card limit.
+    await Promise.all(
+      Array.from({ length: 12 }, (_, idx) =>
+        request(app)
+          .post('/api/v1/products')
+          .set('Authorization', `Bearer ${token}`)
+          .send({
+            name: `Extra Trending Frame ${idx + 1}`,
+            sku: `TREND-EXTRA-${idx + 1}`,
+            description: 'Extra trending frame to test full eligible pool sampling.',
+            price: 1100 + idx * 10,
+            mrp: 1999,
+            category: categoryId,
+            brand: brandId,
+            images: ['https://example.com/frame.jpg'],
+            isTrending: true,
+          })
+      )
+    );
+
+    const [c1, c1Repeat, c2] = await Promise.all([
+      request(app).get('/api/v1/products/collections?seed=home-visit-1'),
+      request(app).get('/api/v1/products/collections?seed=home-visit-1'),
+      request(app).get('/api/v1/products/collections?seed=home-visit-2'),
+    ]);
+
+    expect(c1.status).toBe(200);
+    expect(c1.body.data.trending.length).toBe(12);
+    expect(c1.body.data.trending.every((p) => p.isTrending)).toBe(true);
+    expect(c1.body.data.bestSellers.every((p) => p.isBestSeller)).toBe(true);
+    expect(c1.body.data.newArrivals.every((p) => p.isNewArrival)).toBe(true);
+
+    const t1 = c1.body.data.trending.map((p) => p._id);
+    const t1Repeat = c1Repeat.body.data.trending.map((p) => p._id);
+    const t2 = c2.body.data.trending.map((p) => p._id);
+    expect(t1).toEqual(t1Repeat);
+    expect(t1).not.toEqual(t2);
+  });
+
   it('returns instant-search suggestions', async () => {
     const res = await request(app).get('/api/v1/products/suggest?q=nova');
     expect(res.status).toBe(200);

@@ -14,6 +14,7 @@ import { useGetTrustBenefitsQuery } from '@/features/settings/settingsApi';
 import { selectRecentlyViewed } from '@/features/recentlyViewed/recentlyViewedSlice';
 import { absoluteUrl } from '@/lib/seo';
 import { loadState, saveState } from '@/lib/storage';
+import { getVisitSeed } from '@/lib/visitSeed';
 import { ROUTES } from '@/constants/routes';
 
 const VALUE_PROP_DEFAULTS = [
@@ -28,10 +29,14 @@ const HOME_COLLECTIONS_CACHE_KEY = 'homeProductCollections';
 
 /** The premium storefront home page, composed from reusable commerce sections. */
 export default function HomePage() {
-  const { data: collections, isLoading: collectionsLoading } = useGetCollectionsQuery();
+  const visitSeed = getVisitSeed();
+  const { data: collections, isLoading: collectionsLoading } = useGetCollectionsQuery(visitSeed);
   const { data: trustBenefits } = useGetTrustBenefitsQuery();
   const recentlyViewed = useSelector(selectRecentlyViewed);
-  const [cachedCollections, setCachedCollections] = useState(() => loadState(HOME_COLLECTIONS_CACHE_KEY, null));
+  const [cachedCollections, setCachedCollections] = useState(() => {
+    const cached = loadState(HOME_COLLECTIONS_CACHE_KEY, null);
+    return cached?.seed === visitSeed ? cached.data : null;
+  });
   const displayCollections = collections || cachedCollections;
   const showCollectionSkeletons = collectionsLoading && !displayCollections;
   const configuredBenefits = Array.isArray(trustBenefits) && trustBenefits.length
@@ -46,8 +51,8 @@ export default function HomePage() {
   useEffect(() => {
     if (!collections) return;
     setCachedCollections(collections);
-    saveState(HOME_COLLECTIONS_CACHE_KEY, collections);
-  }, [collections]);
+    saveState(HOME_COLLECTIONS_CACHE_KEY, { seed: visitSeed, data: collections });
+  }, [collections, visitSeed]);
 
   return (
     <>

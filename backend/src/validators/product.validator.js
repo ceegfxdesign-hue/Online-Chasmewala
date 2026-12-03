@@ -45,9 +45,16 @@ export const listProductsSchema = {
     inStock: boolish,
     onOffer: boolish,
     tags: csv,
+    seed: z.string().trim().min(1).max(128).optional(),
     sort: z
-      .enum(['relevance', 'newest', 'price-asc', 'price-desc', 'rating', 'popular', 'discount'])
+      .enum(['random', 'relevance', 'newest', 'price-asc', 'price-desc', 'rating', 'popular', 'discount'])
       .optional(),
+  }),
+};
+
+export const collectionsSchema = {
+  query: z.object({
+    seed: z.string().trim().min(1).max(128).optional(),
   }),
 };
 

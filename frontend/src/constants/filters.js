@@ -3,6 +3,7 @@
  * query params map straight through to the API.
  */
 export const SORT_OPTIONS = [
+  { value: 'random', label: 'Featured' },
   { value: 'relevance', label: 'Relevance' },
   { value: 'newest', label: 'Newest first' },
   { value: 'price-asc', label: 'Price: Low to High' },

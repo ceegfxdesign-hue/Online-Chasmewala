@@ -2,7 +2,7 @@
  * Product catalog business logic: filtered/sorted/paginated listings, search,
  * detail lookups, related products, filter facets, and admin CRUD.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import {
   productRepository,
@@ -13,14 +13,38 @@ import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
 
 const SORT_MAP = {
-  newest: { createdAt: -1 },
-  'price-asc': { price: 1 },
-  'price-desc': { price: -1 },
-  rating: { rating: -1, numReviews: -1 },
-  popular: { soldCount: -1 },
-  discount: { discountPercent: -1 },
-  relevance: { score: { $meta: 'textScore' }, soldCount: -1 },
+  newest: { createdAt: -1, _id: 1 },
+  'price-asc': { price: 1, _id: 1 },
+  'price-desc': { price: -1, _id: 1 },
+  rating: { rating: -1, numReviews: -1, _id: 1 },
+  popular: { soldCount: -1, _id: 1 },
+  discount: { discountPercent: -1, _id: 1 },
+  relevance: { score: { $meta: 'textScore' }, soldCount: -1, _id: 1 },
 };
+
+function seededRank(seed, id) {
+  return createHash('sha256').update(`${seed}:${id}`).digest().readBigUInt64BE(0);
+}
+
+/**
+ * Deterministically order product IDs by a per-visit seed so pagination,
+ * re-renders, and subset filtering preserve the same relative random order.
+ */
+function orderIdsRandomly(ids, seed) {
+  const effectiveSeed = seed || randomUUID();
+  return ids
+    .map((id) => {
+      const idStr = String(id);
+      return { id, idStr, rank: seededRank(effectiveSeed, idStr) };
+    })
+    .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : a.idStr.localeCompare(b.idStr)))
+    .map((entry) => entry.id);
+}
+
+function reorderByIds(docs, orderedIds) {
+  const byId = new Map(docs.map((doc) => [String(doc._id), doc]));
+  return orderedIds.map((id) => byId.get(String(id))).filter(Boolean);
+}
 
 const asArray = (val) =>
   Array.isArray(val) ? val : typeof val === 'string' ? val.split(',').map((v) => v.trim()) : [];
@@ -164,11 +188,31 @@ export const productService = {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 12, maxLimit: 60 });
     const filter = await buildFilter(query);
 
-    const sortKey = query.sort || (query.search ? 'relevance' : 'newest');
-    const sort = SORT_MAP[sortKey] || SORT_MAP.newest;
+    const sortKey = query.sort || 'random';
+    if (sortKey === 'random') {
+      const docs = await productRepository.model.find(filter).select('_id').lean();
+      const total = docs.length;
+      const orderedIds = orderIdsRandomly(
+        docs.map((doc) => doc._id),
+        query.seed
+      );
+      const pageIds = orderedIds.slice(skip, skip + limit);
+      if (!pageIds.length) {
+        return { data: [], meta: buildMeta({ page, limit, total }) };
+      }
+      const pageDocs = await productRepository.model
+        .find({ _id: { $in: pageIds } })
+        .populate('category', 'name slug')
+        .populate('brand', 'name slug logo')
+        .lean();
+      const data = reorderByIds(pageDocs, pageIds);
+      return { data: data.map(serializeImages), meta: buildMeta({ page, limit, total }) };
+    }
 
-    const projection = query.search ? { score: { $meta: 'textScore' } } : undefined;
-    let q = productRepository.model
+    const resolvedSortKey = sortKey === 'relevance' && !query.search ? 'popular' : sortKey;
+    const sort = SORT_MAP[resolvedSortKey] || SORT_MAP.newest;
+    const projection = resolvedSortKey === 'relevance' && query.search ? { score: { $meta: 'textScore' } } : undefined;
+    const q = productRepository.model
       .find(filter, projection)
       .populate('category', 'name slug')
       .populate('brand', 'name slug logo')
@@ -240,9 +284,10 @@ export const productService = {
     };
   },
 
-  /** Curated home-page collections in one call. */
-  async collections() {
+  /** Curated home-page collections in one call, randomized per visit seed. */
+  async collections(query = {}) {
     const common = { isActive: true };
+    const seed = query.seed || randomUUID();
     // The storefront carousel only needs card-level fields. Keeping product
     // descriptions, specification arrays and unused gallery metadata out of
     // this response makes the first homepage request substantially smaller.
@@ -264,21 +309,27 @@ export const productService = {
       'isTrending',
       'isNewArrival',
     ].join(' ');
-    const pick = (extra, sort) =>
-      productRepository.find(
-        { ...common, ...extra },
-        {
-          sort,
-          limit: 12,
-          select: cardFields,
-          populate: { path: 'brand', select: 'name slug' },
-          lean: true,
-        }
-      );
+    const pick = async (sectionKey, extra) => {
+      const eligible = await productRepository.model
+        .find({ ...common, ...extra })
+        .select('_id')
+        .lean();
+      if (!eligible.length) return [];
+      const selectedIds = orderIdsRandomly(
+        eligible.map((doc) => doc._id),
+        `${seed}:${sectionKey}`
+      ).slice(0, 12);
+      const docs = await productRepository.model
+        .find({ _id: { $in: selectedIds } })
+        .select(cardFields)
+        .populate({ path: 'brand', select: 'name slug' })
+        .lean();
+      return reorderByIds(docs, selectedIds);
+    };
     const [bestSellers, trending, newArrivals] = await Promise.all([
-      pick({ isBestSeller: true }, { soldCount: -1 }),
-      pick({ isTrending: true }, { createdAt: -1 }),
-      pick({ isNewArrival: true }, { createdAt: -1 }),
+      pick('bestSellers', { isBestSeller: true }),
+      pick('trending', { isTrending: true }),
+      pick('newArrivals', { isNewArrival: true }),
     ]);
     return {
       bestSellers: bestSellers.map(serializeImages),
