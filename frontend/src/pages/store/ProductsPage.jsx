@@ -47,7 +47,7 @@ export default function ProductsPage() {
     return p;
   }, [filters, visitSeed]);
 
-  const { data, isFetching, isError } = useGetProductsQuery(queryParams);
+  const { data, isFetching, isError, error, refetch } = useGetProductsQuery(queryParams);
   const shouldLoadFilters = isDesktop || mobileFiltersOpen;
   const { data: facets } = useGetProductFacetsQuery(filters, { skip: !shouldLoadFilters });
 
@@ -235,7 +235,15 @@ export default function ProductsPage() {
           {/* Results */}
           <div className="min-w-0 flex-1">
             {isError ? (
-              <EmptyState title="Couldn’t load products" description="Please try again in a moment." />
+              <EmptyState
+                title="Couldn’t load products"
+                description={
+                  error?.status === 429
+                    ? 'Too many requests right now. Please wait a moment and try again.'
+                    : 'Please try again in a moment.'
+                }
+                action={<Button onClick={refetch}>Try again</Button>}
+              />
             ) : isFetching ? (
               <div className="grid grid-cols-1 gap-4 min-[375px]:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
                 {Array.from({ length: 8 }).map((_, i) => (

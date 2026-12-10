@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
 import { baseApi } from '@/services/baseApi';
-import { productApi } from './productApi';
+import { productApi, resetRandomSortSupport } from './productApi';
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
@@ -26,6 +26,7 @@ function makeStore() {
 describe('productApi.getProducts', () => {
   beforeEach(() => {
     mocks.api.mockReset();
+    resetRandomSortSupport();
   });
 
   it('returns products directly when random sort is supported', async () => {
@@ -106,6 +107,31 @@ describe('productApi.getProducts', () => {
       items: [{ _id: 'p2', name: 'Goldstar Classic Amber' }],
       meta: { page: 1, limit: 12, total: 82 },
     });
+
+    // Subsequent queries remember the fallback so they do not re-send sort=random.
+    mocks.api.mockResolvedValueOnce({
+      data: {
+        data: [{ _id: 'p3', name: 'Goldstar Classic Black' }],
+        meta: { page: 2, limit: 12, total: 82 },
+      },
+    });
+    const nextRes = await store.dispatch(
+      productApi.endpoints.getProducts.initiate({
+        category: 'eyeglasses',
+        page: 2,
+        limit: 12,
+        sort: 'random',
+        seed: 'visit-1',
+      })
+    );
+    expect(mocks.api).toHaveBeenCalledTimes(3);
+    expect(mocks.api).toHaveBeenNthCalledWith(3, {
+      url: '/products',
+      method: 'get',
+      data: undefined,
+      params: { category: 'eyeglasses', page: 2, limit: 12 },
+    });
+    expect(nextRes.data.items).toEqual([{ _id: 'p3', name: 'Goldstar Classic Black' }]);
   });
 
   it('does not retry on unrelated 422 or server errors', async () => {

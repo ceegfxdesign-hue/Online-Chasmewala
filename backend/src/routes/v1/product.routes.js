@@ -11,6 +11,7 @@ import {
   createProductSchema,
   updateProductSchema,
   idParamSchema,
+  enableLensPackageSchema,
 } from '../../validators/product.validator.js';
 import { createReviewSchema } from '../../validators/account.validator.js';
 
@@ -26,6 +27,13 @@ router.get('/media/:id/variant/:variantIndex/:imageIndex', productController.var
 
 // ── Admin (place before /:slug to avoid capture) ────────────────────────────
 router.get('/admin', protect, authorize(ROLES.ADMIN), productController.adminList);
+router.post(
+  '/admin/enable-lens-package',
+  protect,
+  authorize(ROLES.ADMIN),
+  validate(enableLensPackageSchema),
+  productController.enableLensPackage
+);
 router.post(
   '/',
   protect,

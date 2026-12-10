@@ -4,6 +4,7 @@ import { enablePackageOnAllFrames } from './lensPackageSync';
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   patch: vi.fn(),
+  post: vi.fn(),
   dispatch: vi.fn(),
 }));
 
@@ -11,6 +12,7 @@ vi.mock('@/services/api', () => ({
   api: {
     get: mocks.get,
     patch: mocks.patch,
+    post: mocks.post,
   },
 }));
 
@@ -24,10 +26,28 @@ describe('enablePackageOnAllFrames', () => {
   beforeEach(() => {
     mocks.get.mockReset();
     mocks.patch.mockReset();
+    mocks.post.mockReset();
     mocks.dispatch.mockReset();
   });
 
-  it('adds the package only to frames with restricted lists missing it, across pages', async () => {
+  it('uses the single bulk endpoint when supported', async () => {
+    mocks.post.mockResolvedValueOnce({
+      data: { data: { targetedCount: 40, updatedCount: 40 } },
+    });
+
+    const result = await enablePackageOnAllFrames('jermany-blu-plus');
+
+    expect(mocks.post).toHaveBeenCalledWith('/products/admin/enable-lens-package', {
+      packageId: 'jermany-blu-plus',
+    });
+    expect(mocks.get).not.toHaveBeenCalled();
+    expect(mocks.patch).not.toHaveBeenCalled();
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ targetedCount: 40, updatedCount: 40, failedCount: 0 });
+  });
+
+  it('falls back to batched PATCH across pages when bulk endpoint returns 404', async () => {
+    mocks.post.mockRejectedValueOnce({ status: 404 });
     mocks.get
       .mockResolvedValueOnce({
         data: {
@@ -64,7 +84,8 @@ describe('enablePackageOnAllFrames', () => {
     expect(result).toEqual({ targetedCount: 2, updatedCount: 2, failedCount: 0 });
   });
 
-  it('counts partial failures without throwing', async () => {
+  it('counts partial failures in fallback mode without throwing', async () => {
+    mocks.post.mockRejectedValueOnce({ status: 404 });
     mocks.get.mockResolvedValueOnce({
       data: {
         data: [

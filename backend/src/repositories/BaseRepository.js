@@ -58,6 +58,10 @@ export class BaseRepository {
     return this.model.findOneAndUpdate(filter, update, options);
   }
 
+  updateMany(filter, update, options = {}) {
+    return this.model.updateMany(filter, update, options);
+  }
+
   deleteById(id) {
     return this.model.findByIdAndDelete(id);
   }

@@ -5,11 +5,22 @@
  */
 import { baseApi } from '@/services/baseApi';
 
+let randomSortUnsupported = false;
+
+export function resetRandomSortSupport() {
+  randomSortUnsupported = false;
+}
+
 function isUnsupportedRandomSortError(error, params) {
   if (params?.sort !== 'random' || error?.status !== 422 || !Array.isArray(error?.errors)) {
     return false;
   }
   return error.errors.some((entry) => entry?.field === 'sort' || entry?.field === 'seed');
+}
+
+function stripRandomSort(params = {}) {
+  const { sort: _sort, seed: _seed, ...rest } = params;
+  return rest;
 }
 
 export const productApi = baseApi.injectEndpoints({
@@ -18,16 +29,22 @@ export const productApi = baseApi.injectEndpoints({
       // Fall back to the backend's default sort if a staggered deployment has
       // not yet rolled out the `sort=random` validator update.
       async queryFn(params, _queryApi, _extraOptions, fetchWithBQ) {
-        const result = await fetchWithBQ({ url: '/products', params });
-        if (result.error && isUnsupportedRandomSortError(result.error, params)) {
-          const { sort: _sort, seed: _seed, ...fallbackParams } = params || {};
-          const fallback = await fetchWithBQ({ url: '/products', params: fallbackParams });
+        const requestParams =
+          randomSortUnsupported && params?.sort === 'random' ? stripRandomSort(params) : params;
+        const result = await fetchWithBQ({ url: '/products', params: requestParams });
+        if (result.error && isUnsupportedRandomSortError(result.error, requestParams)) {
+          randomSortUnsupported = true;
+          const fallback = await fetchWithBQ({
+            url: '/products',
+            params: stripRandomSort(requestParams),
+          });
           if (fallback.error) return { error: fallback.error };
           return { data: { items: fallback.data.data, meta: fallback.data.meta } };
         }
         if (result.error) return { error: result.error };
         return { data: { items: result.data.data, meta: result.data.meta } };
       },
+      keepUnusedDataFor: 300,
       providesTags: (result) =>
         result
           ? [...result.items.map((p) => ({ type: 'Product', id: p._id })), { type: 'Product', id: 'LIST' }]
@@ -37,6 +54,7 @@ export const productApi = baseApi.injectEndpoints({
     getProductFacets: builder.query({
       query: (params) => ({ url: '/products/facets', params }),
       transformResponse: (res) => res.data,
+      keepUnusedDataFor: 300,
     }),
 
     getCollections: builder.query({

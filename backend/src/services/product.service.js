@@ -400,6 +400,30 @@ export const productService = {
     return { data: data.map(serializeImages), meta: buildMeta({ page, limit, total }) };
   },
 
+  /** Add a lens package ID to every non-contact-lens frame that uses a custom list. */
+  async enableLensPackageOnAllFrames(packageId) {
+    const contactCategory = await categoryRepository.findOne(
+      { slug: 'contact-lenses' },
+      { select: '_id' }
+    ).lean();
+    const filter = {
+      'contactLens.kind': { $nin: ['clear', 'color', 'solution', 'accessory'] },
+      'availableLensPackages.0': { $exists: true },
+      availableLensPackages: { $ne: packageId },
+      $expr: { $lt: [{ $size: '$availableLensPackages' }, 24] },
+    };
+    if (contactCategory?._id) {
+      filter.category = { $ne: contactCategory._id };
+    }
+    const result = await productRepository.updateMany(filter, {
+      $addToSet: { availableLensPackages: packageId },
+    });
+    return {
+      targetedCount: result.matchedCount || 0,
+      updatedCount: result.modifiedCount || 0,
+    };
+  },
+
   /** Return an uploaded inline image as image bytes, outside the catalog JSON. */
   async getImage(token, index) {
     const reference = parseProductImageToken(token);

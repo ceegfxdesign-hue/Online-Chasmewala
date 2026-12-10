@@ -108,6 +108,13 @@ export function createApp() {
       max: env.RATE_LIMIT_MAX,
       standardHeaders: true,
       legacyHeaders: false,
+      // Exclude immutable media fetches and health checks so product images and
+      // monitoring never exhaust the API request budget.
+      skip: (req) =>
+        req.method === 'GET' &&
+        (req.path === `${env.API_PREFIX}/health` ||
+          req.path.startsWith(`${env.API_PREFIX}/products/media/`) ||
+          req.path.startsWith(`${env.API_PREFIX}/lens-media/`)),
       message: { success: false, message: 'Too many requests, please try again later.' },
     })
   );

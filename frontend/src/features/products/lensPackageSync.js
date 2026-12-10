@@ -21,6 +21,28 @@ function isFrameCandidate(product, packageId) {
  * `availableLensPackages` to a custom list and does not yet include it.
  */
 export async function enablePackageOnAllFrames(packageId) {
+  try {
+    const res = await api.post('/products/admin/enable-lens-package', { packageId });
+    const data = res.data?.data || {};
+    store.dispatch(
+      baseApi.util.invalidateTags([
+        { type: 'Product', id: 'LIST' },
+        { type: 'Product', id: 'ADMIN_LIST' },
+      ])
+    );
+    return {
+      targetedCount: data.targetedCount || 0,
+      updatedCount: data.updatedCount || 0,
+      failedCount: 0,
+    };
+  } catch (error) {
+    // Fall back to per-product PATCH only when talking to an older backend that
+    // does not yet expose the bulk endpoint.
+    if (error?.status !== 404) {
+      throw error;
+    }
+  }
+
   const candidates = [];
   let page = 1;
   let hasNext = true;

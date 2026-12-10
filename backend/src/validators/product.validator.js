@@ -60,6 +60,12 @@ export const collectionsSchema = {
 
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id');
 
+export const enableLensPackageSchema = {
+  body: z.object({
+    packageId: z.string().trim().regex(/^[a-z0-9-]+$/, 'Invalid package id').min(1).max(60),
+  }),
+};
+
 export const slugParamSchema = {
   params: z.object({ slug: z.string().trim().min(1) }),
 };
