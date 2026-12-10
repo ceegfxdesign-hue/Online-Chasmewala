@@ -4,8 +4,9 @@ import { Button, Checkbox, Input, Modal, Select, Textarea } from '@/components/u
 import { useGetSettingsQuery, useUpdateSettingsMutation } from '@/features/admin/adminApi';
 import { normalizeFrameLenses } from '@/lib/frameLenses';
 import { useToast } from '@/contexts/ToastContext';
-import { formatPrice } from '@/lib/format';
+import { formatPrice, extractErrorMessage } from '@/lib/format';
 import { LensMediaInput } from '@/components/admin/LensMediaInput';
+import { enablePackageOnAllFrames } from '@/features/products/lensPackageSync';
 
 const emptyPackage = {
   id: '',
@@ -38,6 +39,8 @@ export default function AdminLensPackagesPage() {
   const [draft, setDraft] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [idTouched, setIdTouched] = useState(false);
+  const [enableOnAll, setEnableOnAll] = useState(false);
+  const [syncingId, setSyncingId] = useState(null);
   const [formErrors, setFormErrors] = useState({});
   const [uploads, setUploads] = useState(0);
   const mediaBusy = (busy) => setUploads((count) => Math.max(0, count + (busy ? 1 : -1)));
@@ -52,8 +55,37 @@ export default function AdminLensPackagesPage() {
   const open = (pack) => {
     setEditingId(pack?.id || null);
     setIdTouched(Boolean(pack?.id));
+    setEnableOnAll(false);
     setFormErrors({});
     setDraft(structuredClone({ ...emptyPackage, ...pack }));
+  };
+
+  const syncToAllFrames = async (packageId, packageName, { skipConfirm = false } = {}) => {
+    if (
+      !skipConfirm &&
+      !window.confirm(
+        `Enable "${packageName}" on all existing frames that currently restrict lens packages?`
+      )
+    ) {
+      return;
+    }
+    setSyncingId(packageId);
+    try {
+      const { targetedCount, updatedCount, failedCount } = await enablePackageOnAllFrames(packageId);
+      if (targetedCount === 0) {
+        toast.success(`All frames already include "${packageName}".`);
+      } else if (failedCount > 0) {
+        toast.error(
+          `Enabled "${packageName}" on ${updatedCount} frames, but ${failedCount} failed to update.`
+        );
+      } else {
+        toast.success(`Enabled "${packageName}" on ${updatedCount} frames.`);
+      }
+    } catch (error) {
+      toast.error(extractErrorMessage(error, `Unable to enable "${packageName}" on frames`));
+    } finally {
+      setSyncingId(null);
+    }
   };
   const persist = async (packages) => {
     try {
@@ -164,7 +196,13 @@ export default function AdminLensPackagesPage() {
     const packages = editingId
       ? configuration.packages.map((pack) => (pack.id === editingId ? clean : pack))
       : [...configuration.packages, clean];
-    if (await persist(packages)) setDraft(null);
+    if (await persist(packages)) {
+      const shouldSync = enableOnAll;
+      setDraft(null);
+      if (shouldSync) {
+        await syncToAllFrames(clean.id, clean.name, { skipConfirm: true });
+      }
+    }
   };
   const remove = async (pack) => {
     if (
@@ -250,8 +288,8 @@ export default function AdminLensPackagesPage() {
         <div>
           <h1 className="text-h3 text-navy-900">Lens Packages</h1>
           <p className="mt-1 text-sm text-navy-500">
-            Create packages here, then enable them for individual frames in Products. Prices are
-            lens-only additions; customer cards show frame + lens totals.
+            Create packages here, then enable them across all frames or for individual frames in
+            Products. Prices are lens-only additions; customer cards show frame + lens totals.
           </p>
         </div>
         <Button onClick={() => open()} disabled={saving}>
@@ -296,24 +334,36 @@ export default function AdminLensPackagesPage() {
                 </td>
                 <td className="p-3">{pack.isActive !== false ? 'Active' : 'Inactive'}</td>
                 <td className="p-3">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => open(pack)}
-                    aria-label={'Edit ' + pack.name}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => remove(pack)}
-                    aria-label={'Delete ' + pack.name}
-                  >
-                    Delete
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving || Boolean(syncingId)}
+                      onClick={() => open(pack)}
+                      aria-label={'Edit ' + pack.name}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={syncingId === pack.id}
+                      disabled={saving || (Boolean(syncingId) && syncingId !== pack.id)}
+                      onClick={() => syncToAllFrames(pack.id, pack.name)}
+                      aria-label={'Enable ' + pack.name + ' on all frames'}
+                    >
+                      Enable on all frames
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving || Boolean(syncingId)}
+                      onClick={() => remove(pack)}
+                      aria-label={'Delete ' + pack.name}
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -540,6 +590,11 @@ export default function AdminLensPackagesPage() {
                 label="Recommended"
                 checked={draft.isRecommended}
                 onChange={(event) => update('isRecommended', event.target.checked)}
+              />
+              <Checkbox
+                label="Also enable on all existing frames with custom lens lists"
+                checked={enableOnAll}
+                onChange={(event) => setEnableOnAll(event.target.checked)}
               />
               <Button type="submit" loading={saving} disabled={Boolean(uploads)}>
                 Save package

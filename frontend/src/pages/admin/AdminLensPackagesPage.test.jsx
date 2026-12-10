@@ -3,12 +3,15 @@ import { describe, it, expect, vi } from 'vitest';
 import AdminLensPackagesPage from './AdminLensPackagesPage';
 import { DEFAULT_FRAME_LENSES } from '@/lib/frameLenses';
 import userEvent from '@testing-library/user-event';
-const mocks = vi.hoisted(() => ({ save: vi.fn(), data: null }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), data: null, syncAll: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn() }));
 vi.mock('@/features/admin/adminApi', () => ({
  useGetSettingsQuery: () => ({ data: mocks.data }),
  useUpdateSettingsMutation: () => [mocks.save, { isLoading: false }],
 }));
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+vi.mock('@/features/products/lensPackageSync', () => ({
+ enablePackageOnAllFrames: mocks.syncAll,
+}));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ success: mocks.toastSuccess, error: mocks.toastError }) }));
 describe('dedicated lens package editor', () => {
  it('keeps focus while typing complete package fields and saves the typed values', async () => {
   const user = userEvent.setup();
@@ -61,6 +64,17 @@ describe('dedicated lens package editor', () => {
   fireEvent.click(screen.getByRole('button',{name:'Delete Updated Package'}));
   await waitFor(()=>expect(mocks.save).toHaveBeenCalledTimes(3));
   expect(mocks.data.frameLensConfiguration.packages.some(p=>p.id==='custom-package')).toBe(false);
+  confirm.mockRestore();
+ });
+
+ it('enables an existing package on all restricted frames from the table action', async () => {
+  mocks.data = { frameLensConfiguration: structuredClone(DEFAULT_FRAME_LENSES) };
+  mocks.syncAll.mockResolvedValueOnce({ targetedCount: 12, updatedCount: 12, failedCount: 0 });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<AdminLensPackagesPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Enable Anti-Glare Premium on all frames' }));
+  await waitFor(() => expect(mocks.syncAll).toHaveBeenCalledWith('anti-glare'));
+  await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('Enabled "Anti-Glare Premium" on 12 frames.'));
   confirm.mockRestore();
  });
 });
