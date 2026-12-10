@@ -163,4 +163,63 @@ describe('frame lens wizard', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select BLU Thin' })).not.toBeInTheDocument();
   });
+
+  it('resolves uploaded product and variant image references, stays visible across all 3 steps, and falls back on error', async () => {
+    const { rerender } = render(
+      <LensSelectionDrawer
+        open
+        onClose={vi.fn()}
+        onComplete={vi.fn()}
+        framePrice={2000}
+        frameName="Test Aviator"
+        frameImage="oc-product-variant-image://65f000000000000000000001@abc123/1/0"
+        product={{
+          _id: '65f000000000000000000001',
+          images: ['oc-product-image://65f000000000000000000001@def456/0'],
+        }}
+      />
+    );
+
+    // Step 0: Power Type - resolves variant reference and uses object-contain
+    let img = screen.getByRole('img', { name: 'Test Aviator' });
+    expect(img).toHaveAttribute(
+      'src',
+      expect.stringMatching(/\/products\/media\/65f000000000000000000001%40abc123\/variant\/1\/0$/)
+    );
+    expect(img).toHaveClass('object-contain');
+
+    // Step 1: Lenses - thumbnail remains visible
+    await click(/With Power/);
+    expect(screen.getByRole('img', { name: 'Test Aviator' })).toBeInTheDocument();
+
+    // Step 2: Add Power - thumbnail remains visible
+    await click('Select Anti-Glare Premium');
+    img = screen.getByRole('img', { name: 'Test Aviator' });
+    expect(img).toBeInTheDocument();
+
+    // If variant image fails to load, falls back to primary product image
+    fireEvent.error(img);
+    img = await screen.findByRole('img', { name: 'Test Aviator' });
+    expect(img).toHaveAttribute(
+      'src',
+      expect.stringMatching(/\/products\/media\/65f000000000000000000001%40def456\/0$/)
+    );
+
+    // If fallback also fails, renders accessible fallback without broken <img>
+    fireEvent.error(img);
+    expect(screen.getByRole('img', { name: 'Test Aviator preview unavailable' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Test Aviator' })).not.toBeInTheDocument();
+
+    // Re-rendering with missing images renders the fallback cleanly
+    rerender(
+      <LensSelectionDrawer
+        open
+        onClose={vi.fn()}
+        onComplete={vi.fn()}
+        framePrice={2000}
+        frameName="No Image Frame"
+      />
+    );
+    expect(screen.getByRole('img', { name: 'No Image Frame preview unavailable' })).toBeInTheDocument();
+  });
 });

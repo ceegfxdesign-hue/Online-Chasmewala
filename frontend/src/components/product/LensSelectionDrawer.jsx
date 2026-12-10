@@ -17,13 +17,8 @@ import {
   FiUpload,
 } from 'react-icons/fi';
 import { Button, Drawer, Input, Select, Modal } from '@/components/ui';
-import {
-  normalizeFrameLenses,
-  activeSorted,
-  appliesTo,
-  powerChoices,
-  isPackageAllowedForProduct,
-} from '@/lib/frameLenses';
+import { normalizeFrameLenses, activeSorted, appliesTo, powerChoices, isPackageAllowedForProduct } from '@/lib/frameLenses';
+import { getOptimizedImageUrl } from '@/lib/images';
 import { easePremium } from '@/lib/motion';
 import { formatPrice } from '@/lib/format';
 import { cn } from '@/utils/cn';
@@ -102,19 +97,35 @@ export function LensSelectionDrawer({
   const [file, setFile] = useState(null);
   const [details, setDetails] = useState(null);
   const [showRxHelp, setShowRxHelp] = useState(false);
+  const [imageIndex, setImageIndex] = useState(0);
 
   const reduced = useReducedMotion();
   const toast = useToast();
+
+  const candidateImages = useMemo(() => {
+    const rawCandidates = [frameImage, product?.images?.[0]];
+    const resolved = rawCandidates
+      .filter((src) => typeof src === 'string' && src.trim().length > 0)
+      .map((src) => getOptimizedImageUrl(src.trim(), 160))
+      .filter(Boolean);
+    return [...new Set(resolved)];
+  }, [frameImage, product?.images]);
+
+  useEffect(() => {
+    setImageIndex(0);
+  }, [open, candidateImages]);
+
+  const activeFrameImage = candidateImages[imageIndex] || '';
 
   const mode = modes.find((x) => x.id === modeId);
   const frameOnly = mode?.id === 'frame-only';
 
   const productContext = useMemo(
-    () =>
-      product || {
-        category: { slug: productType },
-        availableLensPackages,
-      },
+    () => ({
+      ...(product || {}),
+      category: product?.category?.slug ? product.category : { slug: productType },
+      availableLensPackages: availableLensPackages ?? product?.availableLensPackages,
+    }),
     [product, productType, availableLensPackages]
   );
 
@@ -360,15 +371,20 @@ export function LensSelectionDrawer({
           {/* Sticky Lenskart-style Frame Header Summary */}
           {frameName && (
             <div className="mb-4 flex items-center gap-3 rounded-2xl border border-navy-100 bg-surface-muted/40 p-2.5">
-              {frameImage ? (
+              {activeFrameImage ? (
                 <img
-                  src={frameImage}
+                  src={activeFrameImage}
                   alt={frameName}
-                  className="h-12 w-16 rounded-xl border border-navy-100 bg-white object-contain p-1"
+                  onError={() => setImageIndex((idx) => idx + 1)}
+                  className="h-12 w-16 shrink-0 rounded-xl border border-navy-100 bg-white object-contain p-1"
                 />
               ) : (
-                <div className="flex h-12 w-16 items-center justify-center rounded-xl bg-navy-100 text-navy-400">
-                  <FiEye className="h-5 w-5" />
+                <div
+                  role="img"
+                  aria-label={`${frameName} preview unavailable`}
+                  className="flex h-12 w-16 shrink-0 items-center justify-center rounded-xl border border-navy-100 bg-navy-100 text-navy-400"
+                >
+                  <FiEye className="h-5 w-5" aria-hidden="true" />
                 </div>
               )}
               <div className="min-w-0 flex-1">

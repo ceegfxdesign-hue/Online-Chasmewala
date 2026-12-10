@@ -577,7 +577,7 @@ export default function ProductDetailsPage() {
         framePrice={product.price}
         frameMrp={product.mrp}
         frameName={product.name}
-        frameImage={product.images?.[0]}
+        frameImage={galleryImages?.[0] || product.images?.[0]}
         frameColor={selectedColourLabel}
         frameSize={product.frameSize}
         frameShape={product.frameShape}
