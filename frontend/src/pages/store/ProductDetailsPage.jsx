@@ -35,15 +35,21 @@ import { pushRecentlyViewed, selectRecentlyViewed } from '@/features/recentlyVie
 import { openCartDrawer } from '@/features/ui/uiSlice';
 import { useGetOffersQuery } from '@/features/cart/cartApi';
 import { useGetFrameLensConfigurationQuery } from '@/features/settings/settingsApi';
+import {
+  activeSorted,
+  isPackageAllowedForProduct,
+  normalizeFrameLenses,
+  resolveProductType,
+} from '@/lib/frameLenses';
 import { useToast } from '@/contexts/ToastContext';
 import { formatPrice, titleCase } from '@/lib/format';
 import { absoluteUrl } from '@/lib/seo';
 import { ROUTES } from '@/constants/routes';
 import { cn } from '@/utils/cn';
 
-/** Build lens options for eyeglass frames only. */
-function lensOptionsFor(product, isEyeglasses, frameLensConfiguration) {
-  if (!isEyeglasses) return [];
+/** Build lens options for eligible frame products (eyeglasses and sunglasses). */
+function lensOptionsFor(product, isFrameWithLenses, frameLensConfiguration) {
+  if (!isFrameWithLenses) return [];
   if (frameLensConfiguration?.powerTypes?.length) return frameLensConfiguration.powerTypes
     .filter((option) => option.isActive !== false)
     .map((option) => ({ type: option.id, label: option.label, subtitle: option.subtitle, price: Number(option.price || 0), requiresPrescription: option.requiresPrescription }));
@@ -89,9 +95,29 @@ export default function ProductDetailsPage() {
   const onContactSelection = useCallback((selection) => setContactSelection(selection), []);
   const onContactGallery = useCallback((images) => setContactGalleryImages(images), []);
 
-  const isEyeglasses = product?.category?.slug?.toLowerCase() === 'eyeglasses';
-  const isContactLens = product?.category?.slug?.toLowerCase() === 'contact-lenses';
-  const lensOptions = useMemo(() => (product ? lensOptionsFor(product, isEyeglasses, frameLensConfiguration) : []), [frameLensConfiguration, product, isEyeglasses]);
+  const productType = resolveProductType(product);
+  const isEyeglasses = productType === 'eyeglasses';
+  const isSunglasses = productType === 'sunglasses';
+  const isContactLens = productType === 'contact-lenses';
+  const normalizedLensConfig = useMemo(
+    () => normalizeFrameLenses(frameLensConfiguration),
+    [frameLensConfiguration]
+  );
+  const applicableFramePackages = useMemo(
+    () =>
+      product && (isEyeglasses || isSunglasses)
+        ? activeSorted(normalizedLensConfig.packages).filter((pack) =>
+            isPackageAllowedForProduct(pack, product)
+          )
+        : [],
+    [isEyeglasses, isSunglasses, normalizedLensConfig.packages, product]
+  );
+  const showFrameLensSelector =
+    isEyeglasses || (isSunglasses && applicableFramePackages.length > 0);
+  const lensOptions = useMemo(
+    () => (product ? lensOptionsFor(product, showFrameLensSelector, frameLensConfiguration) : []),
+    [frameLensConfiguration, product, showFrameLensSelector]
+  );
   const needsLensSelection = isEyeglasses && !lens?.packageId && lens?.baseType !== 'frame-only';
   const featuredOffer = useMemo(() => {
     if (!product) return null;
@@ -388,6 +414,7 @@ export default function ProductDetailsPage() {
             {isContactLens && (
               <ContactLensConfigurator
                 product={product}
+                frameLensConfiguration={frameLensConfiguration}
                 onChange={onContactSelection}
                 onGalleryImages={onContactGallery}
               />
@@ -445,15 +472,15 @@ export default function ProductDetailsPage() {
               </div>
             </div>}
 
-            {isEyeglasses && lensOptions.length > 0 && (
+            {showFrameLensSelector && lensOptions.length > 0 && (
               <div className="mt-6 border-t border-navy-100 pt-5">
-                {!needsLensSelection && lens && (
+                {lens && (isSunglasses || !needsLensSelection) && (
                   <p className="mb-3 text-sm text-navy-600">
                     Selected: <span className="font-semibold text-navy-900">{lens.label}</span>
                   </p>
                 )}
                 <Button fullWidth size="lg" className="rounded-xl bg-navy-900 text-white hover:bg-navy-800" onClick={() => setLensDrawerOpen(true)}>
-                  {!needsLensSelection ? 'Edit Lenses' : 'Select Lenses'}
+                  {lens ? 'Edit Lenses' : 'Select Lenses'}
                 </Button>
                 {needsLensSelection && <p className="mt-2 text-center text-xs text-navy-500">Select a lens option to enable Add to Cart and Buy Now.</p>}
               </div>
@@ -544,6 +571,8 @@ export default function ProductDetailsPage() {
         open={lensDrawerOpen}
         onClose={() => setLensDrawerOpen(false)}
         configuration={frameLensConfiguration}
+        productType={productType || 'eyeglasses'}
+        product={product}
         availableLensPackages={product.availableLensPackages}
         framePrice={product.price}
         frameMrp={product.mrp}

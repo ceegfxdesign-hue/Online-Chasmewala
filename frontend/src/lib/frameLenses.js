@@ -1,3 +1,14 @@
+/** Canonical product-type identifiers (matching Category slugs) eligible for lens packages. */
+export const LENS_PACKAGE_PRODUCT_TYPES = Object.freeze([
+  { id: 'eyeglasses', label: 'Eyeglasses' },
+  { id: 'sunglasses', label: 'Sunglasses' },
+  { id: 'contact-lenses', label: 'Contact Lenses' },
+]);
+
+const PRODUCT_TYPE_IDS = new Set(LENS_PACKAGE_PRODUCT_TYPES.map((item) => item.id));
+const INELIGIBLE_CONTACT_KINDS = new Set(['solution', 'accessory']);
+const COMPATIBLE_CONTACT_KINDS = new Set(['clear', 'color']);
+
 /** Defaults and normalization shared by the frame lens editor and customer flow. */
 export const DEFAULT_FRAME_LENSES = {
   powerTypes: [
@@ -104,6 +115,7 @@ export const DEFAULT_FRAME_LENSES = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: 'Free Lenses',
       ribbonColor: 'blue',
       warranty: '',
@@ -125,6 +137,7 @@ export const DEFAULT_FRAME_LENSES = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',
@@ -146,6 +159,7 @@ export const DEFAULT_FRAME_LENSES = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',
@@ -167,6 +181,7 @@ export const DEFAULT_FRAME_LENSES = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',
@@ -188,6 +203,7 @@ export const DEFAULT_FRAME_LENSES = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',
@@ -331,6 +347,57 @@ export const activeSorted = (items) =>
     .slice()
     .sort((a, b) => (a.order || 0) - (b.order || 0));
 export const appliesTo = (item, id) => !item.powerTypes?.length || item.powerTypes.includes(id);
+
+export function resolveProductType(product) {
+  const categorySlug = String(product?.category?.slug || '').trim().toLowerCase();
+  if (categorySlug === 'contact-lenses' || product?.contactLens?.kind) {
+    return 'contact-lenses';
+  }
+  if (categorySlug === 'sunglasses') return 'sunglasses';
+  if (categorySlug === 'eyeglasses') return 'eyeglasses';
+  return categorySlug || null;
+}
+
+export function isProductEligibleForLensPackages(product) {
+  const productType = resolveProductType(product);
+  if (productType === 'contact-lenses') {
+    const kind = product?.contactLens?.kind;
+    return !kind || COMPATIBLE_CONTACT_KINDS.has(kind);
+  }
+  if (productType === 'eyeglasses' || productType === 'sunglasses') {
+    return !INELIGIBLE_CONTACT_KINDS.has(product?.contactLens?.kind) && !product?.contactLens?.kind;
+  }
+  return false;
+}
+
+export function getPackageEnabledProductTypes(pack) {
+  if (Array.isArray(pack?.enabledProductTypes)) {
+    return [...new Set(pack.enabledProductTypes.filter((type) => PRODUCT_TYPE_IDS.has(type)))];
+  }
+  return ['eyeglasses'];
+}
+
+export function isPackageAllowedForProduct(pack, product) {
+  if (!pack || pack.isActive === false) return false;
+  if (!isProductEligibleForLensPackages(product)) return false;
+  const customList = product?.availableLensPackages;
+  if (Array.isArray(customList) && customList.length > 0) {
+    return customList.includes(pack.id);
+  }
+  const productType = resolveProductType(product);
+  if (!productType) return false;
+  return getPackageEnabledProductTypes(pack).includes(productType);
+}
+
+export function isPackageCompatibleWithContactPowerMode(pack, powerMode) {
+  if (!pack?.powerTypes?.length) return true;
+  if (powerMode === 'zero-power') return pack.powerTypes.includes('zero-power');
+  if (powerMode === 'with-power') {
+    return pack.powerTypes.includes('single-vision') || pack.powerTypes.includes('with-power');
+  }
+  return false;
+}
+
 export function powerChoices(field) {
   const { min, max, step } = field;
   if (

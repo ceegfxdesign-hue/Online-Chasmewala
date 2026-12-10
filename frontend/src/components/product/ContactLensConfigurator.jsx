@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FiChevronRight, FiUpload } from 'react-icons/fi';
 import { Modal } from '@/components/ui';
+import {
+  activeSorted,
+  isPackageAllowedForProduct,
+  isPackageCompatibleWithContactPowerMode,
+  isProductEligibleForLensPackages,
+  normalizeFrameLenses,
+} from '@/lib/frameLenses';
+import { LensPackageCard } from './LensPackageCard';
+import { LensPackageDetails } from './LensPackageDetails';
 import { cn } from '@/utils/cn';
 
 const POWER_STEP = 0.25;
@@ -27,10 +36,12 @@ function getSphericalPowerColumns(sphericalPowerMin, sphericalPowerMax) {
   return { negative, positive };
 }
 
-export function ContactLensConfigurator({ product, onChange, onGalleryImages }) {
+export function ContactLensConfigurator({ product, frameLensConfiguration, onChange, onGalleryImages }) {
   const config = product.contactLens || {};
   const packs = config.packOptions?.length ? config.packOptions : [];
-  const powerModes = config.powerModes?.length ? config.powerModes : ['with-power'];
+  const defaultModes =
+    config.kind === 'solution' || config.kind === 'accessory' ? ['zero-power'] : ['with-power'];
+  const powerModes = config.powerModes?.length ? config.powerModes : defaultModes;
   const [powerMode, setPowerMode] = useState(powerModes[0]);
   const [packIndex, setPackIndex] = useState(0);
   const [colourIndex, setColourIndex] = useState(0);
@@ -39,12 +50,33 @@ export function ContactLensConfigurator({ product, onChange, onGalleryImages }) 
   const [selectedEyes, setSelectedEyes] = useState({ right: true, left: true });
   const [picker, setPicker] = useState(null);
   const [fileName, setFileName] = useState('');
+  const [selectedLensPackageId, setSelectedLensPackageId] = useState('');
+  const [detailsPack, setDetailsPack] = useState(null);
   const fields = config.prescriptionFields?.length ? config.prescriptionFields : ['Spherical', 'SPH'];
   const colours = useMemo(() => config.availableColors || [], [config.availableColors]);
   const selectedPack = packs[packIndex] || packs[0];
   const powerColumns = useMemo(
     () => getSphericalPowerColumns(config.sphericalPowerMin, config.sphericalPowerMax),
     [config.sphericalPowerMax, config.sphericalPowerMin]
+  );
+
+  const isEligible = isProductEligibleForLensPackages(product);
+  const normalizedLensConfig = useMemo(
+    () => normalizeFrameLenses(frameLensConfiguration),
+    [frameLensConfiguration]
+  );
+  const compatiblePackages = useMemo(() => {
+    if (!isEligible) return [];
+    return activeSorted(normalizedLensConfig.packages).filter(
+      (pack) =>
+        isPackageAllowedForProduct(pack, product) &&
+        isPackageCompatibleWithContactPowerMode(pack, powerMode)
+    );
+  }, [isEligible, normalizedLensConfig.packages, powerMode, product]);
+
+  const selectedLensPackage = useMemo(
+    () => compatiblePackages.find((pack) => pack.id === selectedLensPackageId) || null,
+    [compatiblePackages, selectedLensPackageId]
   );
 
   useEffect(() => {
@@ -55,21 +87,59 @@ export function ContactLensConfigurator({ product, onChange, onGalleryImages }) 
     setValues({});
     setSelectedEyes({ right: true, left: true });
     setFileName('');
+    setSelectedLensPackageId('');
+    setDetailsPack(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product._id]);
 
   useEffect(() => {
+    if (selectedLensPackageId && !compatiblePackages.some((p) => p.id === selectedLensPackageId)) {
+      setSelectedLensPackageId('');
+    }
+  }, [compatiblePackages, selectedLensPackageId]);
+
+  useEffect(() => {
+    const baseType = powerMode;
+    const baseKey = `contact-${config.kind || 'clear'}-${powerMode}-${packIndex}-${colourIndex}`;
+    const packDelta = selectedPack
+      ? Math.max(0, Number(selectedPack.price ?? product.price) - Number(product.price))
+      : 0;
+    const lensPackPrice = Number(selectedLensPackage?.price || 0);
+
     onChange({
-      type: `contact-${config.kind || 'clear'}-${powerMode}-${packIndex}-${colourIndex}`,
-      label: [powerMode === 'with-power' ? 'With Power' : 'Zero Power', selectedPack?.label]
+      type: selectedLensPackage ? `${baseKey}:${selectedLensPackage.id}` : baseKey,
+      baseType,
+      label: [
+        powerMode === 'with-power' ? 'With Power' : 'Zero Power',
+        selectedPack?.label,
+        selectedLensPackage?.name,
+      ]
         .filter(Boolean)
         .join(' · '),
-      price: selectedPack ? Math.max(0, Number(selectedPack.price ?? product.price) - Number(product.price)) : 0,
-      packageId: selectedPack ? `contact-${packIndex}` : undefined,
+      subtitle: selectedLensPackage?.description || undefined,
+      price: packDelta + lensPackPrice,
+      packageId: selectedLensPackage
+        ? selectedLensPackage.id
+        : selectedPack
+          ? `contact-${packIndex}`
+          : undefined,
       prescription: method === 'upload' ? { method: 'upload', fileName } : { method: 'manual', values },
       colour: colours[colourIndex]?.name,
     });
-  }, [colourIndex, colours, config.kind, fileName, method, onChange, packIndex, powerMode, product.price, selectedPack, values]);
+  }, [
+    colourIndex,
+    colours,
+    config.kind,
+    fileName,
+    method,
+    onChange,
+    packIndex,
+    powerMode,
+    product.price,
+    selectedLensPackage,
+    selectedPack,
+    values,
+  ]);
 
   useEffect(() => {
     const images = colours[colourIndex]?.images;
@@ -81,6 +151,8 @@ export function ContactLensConfigurator({ product, onChange, onGalleryImages }) 
     const field = picker?.field || 'Power';
     setValues((current) => ({ ...current, [`${field}:${eye}`]: value }));
   };
+  const baseUnitPrice = Number(selectedPack?.price ?? product.price);
+  const baseUnitMrp = Number(selectedPack?.mrp ?? product.mrp);
 
   return (
     <div className="mt-6 space-y-5 border-t border-navy-100 pt-5">
@@ -194,6 +266,40 @@ export function ContactLensConfigurator({ product, onChange, onGalleryImages }) 
         </div>
       )}
 
+      {compatiblePackages.length > 0 && (
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-navy-900">Lens packages</p>
+            {selectedLensPackage && (
+              <button
+                type="button"
+                onClick={() => setSelectedLensPackageId('')}
+                className="text-xs font-semibold text-brand-600 hover:underline"
+              >
+                Clear selection
+              </button>
+            )}
+          </div>
+          <div className="space-y-3">
+            {compatiblePackages.map((pack) => (
+              <LensPackageCard
+                key={pack.id}
+                pack={pack}
+                framePrice={baseUnitPrice}
+                frameMrp={baseUnitMrp}
+                powerPrice={0}
+                selected={selectedLensPackageId === pack.id}
+                onSelect={() =>
+                  setSelectedLensPackageId((current) => (current === pack.id ? '' : pack.id))
+                }
+                onDetails={() => setDetailsPack({ pack })}
+                onPlay={() => setDetailsPack({ pack, play: true })}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
       <Modal open={Boolean(picker)} onClose={() => setPicker(null)} title={`${picker?.field || 'Power'} · ${picker?.eye || ''}`} size="sm">
         <div className="grid max-h-[60vh] grid-cols-2 overflow-y-auto rounded-xl border border-navy-100">
           <div>
@@ -210,6 +316,22 @@ export function ContactLensConfigurator({ product, onChange, onGalleryImages }) 
           </div>
         </div>
       </Modal>
+
+      {detailsPack?.pack && (
+        <LensPackageDetails
+          open
+          onClose={() => setDetailsPack(null)}
+          pack={detailsPack.pack}
+          play={detailsPack.play}
+          framePrice={baseUnitPrice}
+          frameMrp={baseUnitMrp}
+          powerPrice={0}
+          onSelect={() => {
+            setSelectedLensPackageId(detailsPack.pack.id);
+            setDetailsPack(null);
+          }}
+        />
+      )}
     </div>
   );
 }

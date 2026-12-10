@@ -121,6 +121,7 @@ export function ProductEditorModal({ product, categories, brands, onClose, onSav
   const [uploadedImages, setUploadedImages] = useState([]);
   const [preparingImages, setPreparingImages] = useState(false);
   const [variants, setVariants] = useState([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [availableLensPackages, setAvailableLensPackages] = useState([]);
   const [contactLens, setContactLens] = useState(EMPTY_CONTACT_LENS);
   const mainImageInputRef = useRef(null);
@@ -135,11 +136,24 @@ export function ProductEditorModal({ product, categories, brands, onClose, onSav
     setUploadedImages([]);
     setPreparingImages(false);
     setVariants(product?.variants?.map((variant) => ({ ...createEmptyVariant(), ...variant, images: variant.images || [] })) || []);
+    setSelectedCategoryId(product?.category?._id || product?.category || '');
     setContactLens(normalizeContactLens(product?.contactLens));
     setAvailableLensPackages(product?.availableLensPackages || []);
-    // Reset only when opening a different product; edits must not reset the form.
+    // Reset when opening a different product or reopening the modal for a new product.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product?._id]);
+  }, [product?._id, Boolean(product)]);
+
+  const selectedCategorySlug = contactLensMode
+    ? 'contact-lenses'
+    : categories.find((item) => String(item._id) === String(selectedCategoryId))?.slug?.toLowerCase() ||
+      String(product?.category?.slug || '').toLowerCase();
+  const isEligibleForLensPackages = contactLensMode
+    ? contactLens.kind === 'clear' || contactLens.kind === 'color'
+    : selectedCategorySlug !== 'accessories' &&
+      !(
+        selectedCategorySlug === 'contact-lenses' &&
+        (product?.contactLens?.kind === 'solution' || product?.contactLens?.kind === 'accessory')
+      );
 
   const savedMainImages = String(mainImageUrls || '')
     .split('\n')
@@ -293,7 +307,7 @@ export function ProductEditorModal({ product, categories, brands, onClose, onSav
       return;
     }
     body.lensOptions = lensOptions;
-    if (!contactLensMode) body.availableLensPackages = availableLensPackages;
+    body.availableLensPackages = isEligibleForLensPackages ? [...new Set(availableLensPackages)] : [];
 
     if (contactLensMode) {
       body.category = fixedCategoryId || body.category;
@@ -388,7 +402,16 @@ export function ProductEditorModal({ product, categories, brands, onClose, onSav
                 <div className="flex h-11 items-center rounded-xl border border-brand-200 bg-brand-50 px-3 text-sm font-semibold text-brand-700">Contact lenses</div>
               </div>
             ) : (
-              <Select name="category" label="Category" defaultValue={product?.category?._id || product?.category || ''} placeholder="Select a category" options={categories.map((item) => ({ value: item._id, label: item.name }))} error={getFieldError('category')} required />
+              <Select
+                name="category"
+                label="Category"
+                value={selectedCategoryId}
+                onChange={(event) => setSelectedCategoryId(event.target.value)}
+                placeholder="Select a category"
+                options={categories.map((item) => ({ value: item._id, label: item.name }))}
+                error={getFieldError('category')}
+                required
+              />
             )}
             <Select name="brand" label="Brand" defaultValue={product?.brand?._id || product?.brand || ''} placeholder="Select a brand" options={brands.map((item) => ({ value: item._id, label: item.name }))} error={getFieldError('brand')} required />
             <Input name="price" label="Selling price (₹)" type="number" min="0" step="0.01" defaultValue={product?.price} error={getFieldError('price')} required />
@@ -400,12 +423,52 @@ export function ProductEditorModal({ product, categories, brands, onClose, onSav
           </div>
         </section>
 
-        {!contactLensMode && <section className="rounded-2xl border border-navy-200 p-4">
- <h3 className="font-semibold text-navy-900">Available Lens Packages for this frame</h3>
- <p className="my-2 text-sm text-navy-500">Choose the packages customers can select. Leave all unchecked to allow every active, compatible package.</p>
- {lensPackagesUnavailable ? <p role="status">Package list unavailable. Existing selections will be preserved.</p> : <div className="grid gap-3 sm:grid-cols-2">{lensPackages.map(pack => <label key={pack.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={availableLensPackages.includes(pack.id)} onChange={event => setAvailableLensPackages(current => event.target.checked ? [...current, pack.id] : current.filter(id => id !== pack.id))}/>{pack.name}{pack.isActive === false ? ' (inactive)' : ''}</label>)}</div>}
- {availableLensPackages.filter(id => !lensPackages.some(p => p.id === id)).map(id => <label key={id} className="mt-2 flex gap-2 text-sm"><input type="checkbox" checked onChange={() => setAvailableLensPackages(current => current.filter(value => value !== id))}/>{id} (unavailable package)</label>)}
- </section>}
+        {isEligibleForLensPackages && (
+          <section className="rounded-2xl border border-navy-200 p-4">
+            <h3 className="font-semibold text-navy-900">Available Lens Packages for this product</h3>
+            <p className="my-2 text-sm text-navy-500">
+              Choose specific packages to override for this product. Leave all unchecked to
+              automatically inherit packages enabled for this product type.
+            </p>
+            {lensPackagesUnavailable ? (
+              <p role="status">Package list unavailable. Existing selections will be preserved.</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {lensPackages.map((pack) => (
+                  <label key={pack.id} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={availableLensPackages.includes(pack.id)}
+                      onChange={(event) =>
+                        setAvailableLensPackages((current) =>
+                          event.target.checked
+                            ? [...new Set([...current, pack.id])]
+                            : current.filter((id) => id !== pack.id)
+                        )
+                      }
+                    />
+                    {pack.name}
+                    {pack.isActive === false ? ' (inactive)' : ''}
+                  </label>
+                ))}
+              </div>
+            )}
+            {availableLensPackages
+              .filter((id) => !lensPackages.some((p) => p.id === id))
+              .map((id) => (
+                <label key={id} className="mt-2 flex gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked
+                    onChange={() =>
+                      setAvailableLensPackages((current) => current.filter((value) => value !== id))
+                    }
+                  />
+                  {id} (unavailable package)
+                </label>
+              ))}
+          </section>
+        )}
  {contactLensMode && (
           <section className="rounded-2xl border border-brand-200 bg-brand-50/40 p-4 sm:p-5">
             <div className="mb-4">

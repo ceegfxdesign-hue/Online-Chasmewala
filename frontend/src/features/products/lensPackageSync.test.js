@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { enablePackageOnAllFrames } from './lensPackageSync';
+import { enablePackageOnAllFrames, updatePackageProductTypes } from './lensPackageSync';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -22,7 +22,50 @@ vi.mock('@/store/store', () => ({
   },
 }));
 
-describe('enablePackageOnAllFrames', () => {
+describe('updatePackageProductTypes', () => {
+  beforeEach(() => {
+    mocks.get.mockReset();
+    mocks.patch.mockReset();
+    mocks.post.mockReset();
+    mocks.dispatch.mockReset();
+  });
+
+  it('sends deduplicated product-type identifiers and invalidates admin & product caches', async () => {
+    mocks.post.mockResolvedValueOnce({
+      data: {
+        data: {
+          packageId: 'anti-glare',
+          enabledProductTypes: ['eyeglasses', 'sunglasses'],
+          eligibleCount: 14,
+          targetedCount: 2,
+          updatedCount: 2,
+        },
+      },
+    });
+
+    const result = await updatePackageProductTypes('anti-glare', [
+      'eyeglasses',
+      'sunglasses',
+      'eyeglasses',
+    ]);
+
+    expect(mocks.post).toHaveBeenCalledWith('/products/admin/enable-lens-package', {
+      packageId: 'anti-glare',
+      productTypes: ['eyeglasses', 'sunglasses'],
+    });
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      packageId: 'anti-glare',
+      enabledProductTypes: ['eyeglasses', 'sunglasses'],
+      eligibleCount: 14,
+      targetedCount: 2,
+      updatedCount: 2,
+      failedCount: 0,
+    });
+  });
+});
+
+describe('enablePackageOnAllFrames (legacy fallback)', () => {
   beforeEach(() => {
     mocks.get.mockReset();
     mocks.patch.mockReset();

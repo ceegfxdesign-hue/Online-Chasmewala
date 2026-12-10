@@ -145,4 +145,22 @@ describe('frame lens wizard', () => {
     expect(await screen.findByRole('button', { name: /Enter power manually/ })).toBeInTheDocument();
     expect(screen.queryByText('Top Benefits')).not.toBeInTheDocument();
   });
+
+  it('shows only active packages enabled for the respective productType (eyeglasses vs sunglasses)', async () => {
+    const config = normalizeFrameLenses();
+    config.packages = [
+      { ...config.packages[0], enabledProductTypes: ['eyeglasses'] },
+      { ...config.packages[1], enabledProductTypes: ['sunglasses'] },
+      { ...config.packages[2], enabledProductTypes: ['sunglasses'], isActive: false },
+    ];
+    setup(config, { productType: 'sunglasses', availableLensPackages: [] });
+    await click(/With Power/);
+    expect(
+      await screen.findByRole('button', { name: 'Select BLU Screen Protection' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Select Anti-Glare Premium' })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Select BLU Thin' })).not.toBeInTheDocument();
+  });
 });

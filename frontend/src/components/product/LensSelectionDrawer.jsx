@@ -17,7 +17,13 @@ import {
   FiUpload,
 } from 'react-icons/fi';
 import { Button, Drawer, Input, Select, Modal } from '@/components/ui';
-import { normalizeFrameLenses, activeSorted, appliesTo, powerChoices } from '@/lib/frameLenses';
+import {
+  normalizeFrameLenses,
+  activeSorted,
+  appliesTo,
+  powerChoices,
+  isPackageAllowedForProduct,
+} from '@/lib/frameLenses';
 import { easePremium } from '@/lib/motion';
 import { formatPrice } from '@/lib/format';
 import { cn } from '@/utils/cn';
@@ -71,6 +77,8 @@ export function LensSelectionDrawer({
   frameColor,
   frameSize,
   _frameShape,
+  productType = 'eyeglasses',
+  product,
   availableLensPackages,
   selectedOption,
   selectedPrescription,
@@ -101,10 +109,17 @@ export function LensSelectionDrawer({
   const mode = modes.find((x) => x.id === modeId);
   const frameOnly = mode?.id === 'frame-only';
 
+  const productContext = useMemo(
+    () =>
+      product || {
+        category: { slug: productType },
+        availableLensPackages,
+      },
+    [product, productType, availableLensPackages]
+  );
+
   const packages = activeSorted(config.packages).filter(
-    (x) =>
-      appliesTo(x, modeId) &&
-      (!availableLensPackages?.length || availableLensPackages.includes(x.id))
+    (x) => appliesTo(x, modeId) && isPackageAllowedForProduct(x, productContext)
   );
   const pack = frameOnly ? undefined : packages.find((x) => x.id === packageId);
 

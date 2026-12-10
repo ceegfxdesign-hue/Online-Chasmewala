@@ -8,7 +8,10 @@ import {
   productRepository,
   categoryRepository,
   brandRepository,
+  settingsRepository,
 } from '../repositories/index.js';
+import { LENS_PACKAGE_PRODUCT_TYPES } from '../constants/frameLenses.js';
+import { getPackageEnabledProductTypes } from '../utils/lensPackageEligibility.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
 
@@ -357,6 +360,9 @@ export const productService = {
   async create(data) {
     if (data.mrp < data.price) throw ApiError.badRequest('MRP cannot be less than price');
     if (data.genders?.length) data.gender = data.genders[0];
+    if (Array.isArray(data.availableLensPackages)) {
+      data.availableLensPackages = [...new Set(data.availableLensPackages)];
+    }
     const product = await productRepository.create(data);
     return serializeImages(product.toObject());
   },
@@ -367,6 +373,9 @@ export const productService = {
     if (data.images) data.images = restoreImageReferences(product, data.images);
     if (data.variants) data.variants = restoreVariantImageReferences(product, data.variants);
     if (data.genders?.length) data.gender = data.genders[0];
+    if (Array.isArray(data.availableLensPackages)) {
+      data.availableLensPackages = [...new Set(data.availableLensPackages)];
+    }
     Object.assign(product, data);
     if (product.mrp < product.price) throw ApiError.badRequest('MRP cannot be less than price');
     await product.save(); // triggers slug + discountPercent hooks + validation
@@ -393,11 +402,94 @@ export const productService = {
       skip,
       limit,
       populate: [
-        { path: 'category', select: 'name' },
+        { path: 'category', select: 'name slug' },
         { path: 'brand', select: 'name' },
       ],
     });
     return { data: data.map(serializeImages), meta: buildMeta({ page, limit, total }) };
+  },
+
+  /**
+   * Persist product-type assignments for a lens package and sync any eligible
+   * products in the selected types that use custom `availableLensPackages` lists.
+   * Falls back to legacy frame-only sync when `productTypes` is omitted.
+   */
+  async enableLensPackage(packageId, productTypes) {
+    if (!Array.isArray(productTypes)) {
+      return this.enableLensPackageOnAllFrames(packageId);
+    }
+
+    const nextTypes = [
+      ...new Set(productTypes.filter((type) => LENS_PACKAGE_PRODUCT_TYPES.includes(type))),
+    ];
+    let settings = await settingsRepository.findOne({ key: 'global' });
+    if (!settings) settings = await settingsRepository.create({ key: 'global' });
+
+    const packages = settings.frameLensConfiguration?.packages || [];
+    const packIndex = packages.findIndex((item) => item.id === packageId);
+    if (packIndex < 0) {
+      throw ApiError.notFound('Lens package not found');
+    }
+
+    const previousProductTypes = getPackageEnabledProductTypes(packages[packIndex]);
+    packages[packIndex].enabledProductTypes = nextTypes;
+    settings.markModified('frameLensConfiguration');
+    await settings.save();
+
+    let eligibleCount = 0;
+    let targetedCount = 0;
+    let updatedCount = 0;
+
+    if (nextTypes.length > 0) {
+      const categories = await categoryRepository.find(
+        { slug: { $in: nextTypes } },
+        { select: '_id slug', lean: true }
+      );
+      const categoryBySlug = new Map(categories.map((cat) => [cat.slug, cat._id]));
+
+      for (const type of nextTypes) {
+        const categoryId = categoryBySlug.get(type);
+        if (!categoryId) continue;
+
+        const eligibleFilter =
+          type === 'contact-lenses'
+            ? {
+                category: categoryId,
+                $or: [
+                  { 'contactLens.kind': { $in: ['clear', 'color'] } },
+                  { contactLens: { $exists: false } },
+                  { 'contactLens.kind': { $exists: false } },
+                ],
+              }
+            : {
+                category: categoryId,
+                'contactLens.kind': { $nin: ['clear', 'color', 'solution', 'accessory'] },
+              };
+
+        eligibleCount += await productRepository.count(eligibleFilter);
+
+        const customListFilter = {
+          ...eligibleFilter,
+          'availableLensPackages.0': { $exists: true },
+          availableLensPackages: { $ne: packageId },
+          $expr: { $lt: [{ $size: '$availableLensPackages' }, 24] },
+        };
+        const result = await productRepository.updateMany(customListFilter, {
+          $addToSet: { availableLensPackages: packageId },
+        });
+        targetedCount += result.matchedCount || 0;
+        updatedCount += result.modifiedCount || 0;
+      }
+    }
+
+    return {
+      packageId,
+      enabledProductTypes: nextTypes,
+      previousProductTypes,
+      eligibleCount,
+      targetedCount,
+      updatedCount,
+    };
   },
 
   /** Add a lens package ID to every non-contact-lens frame that uses a custom list. */

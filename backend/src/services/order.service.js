@@ -46,6 +46,11 @@ export const orderService = {
   async quote(userId, { couponCode, deliveryMethod = 'standard' } = {}) {
     const cart = await cartService.get(userId);
     if (!cart.items.length) throw ApiError.badRequest('Your cart is empty');
+    if (cart._invalidLensSelection) {
+      throw ApiError.unprocessable(
+        'One or more selected lens packages are no longer available for your cart items. Please update your cart.'
+      );
+    }
 
     const subtotal = cart.summary.subtotal;
     let discount = 0;
@@ -91,6 +96,11 @@ export const orderService = {
     if (!cart || cart.items.length === 0) throw ApiError.badRequest('Your cart is empty');
 
     const hydrated = await cartService.get(userId);
+    if (hydrated._invalidLensSelection) {
+      throw ApiError.unprocessable(
+        'One or more selected lens packages are no longer available for your cart items. Please update your cart.'
+      );
+    }
     // Stock guard
     for (const item of hydrated.items) {
       if (!item.inStock) throw ApiError.badRequest(`${item.product.name} is out of stock`);

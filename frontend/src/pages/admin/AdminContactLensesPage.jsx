@@ -11,6 +11,8 @@ import {
   useUpdateProductMutation,
 } from '@/features/products/productApi';
 import { useToast } from '@/contexts/ToastContext';
+import { useGetFrameLensConfigurationQuery } from '@/features/settings/settingsApi';
+import { normalizeFrameLenses } from '@/lib/frameLenses';
 import { formatPrice, extractErrorMessage } from '@/lib/format';
 
 const FILTERS = [
@@ -22,6 +24,7 @@ const FILTERS = [
 ];
 
 export default function AdminContactLensesPage() {
+  const { data: lensConfiguration, isError: lensError, isLoading: lensesLoading } = useGetFrameLensConfigurationQuery();
   const { data, isLoading } = useGetAdminProductsQuery({ page: 1, limit: 60 });
   const { data: categories = [] } = useGetCategoriesQuery();
   const { data: brands = [] } = useGetBrandsQuery();
@@ -95,7 +98,18 @@ export default function AdminContactLensesPage() {
         <div className="overflow-x-auto rounded-2xl bg-surface shadow-card"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400"><tr><th className="px-4 py-3">Product</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Pack / quantity</th><th className="px-4 py-3">Price</th><th className="px-4 py-3">Stock</th><th className="px-4 py-3">Actions</th></tr></thead><tbody className="divide-y divide-navy-100">{filtered.map((product) => <tr key={product._id}><td className="px-4 py-3"><p className="font-medium text-navy-900">{product.name}</p><p className="mt-0.5 text-xs text-navy-400">{product.sku}</p></td><td className="px-4 py-3 capitalize text-navy-600">{product.contactLens?.kind || 'clear'} contacts</td><td className="px-4 py-3 text-navy-600">{product.contactLens?.packOptions?.[0]?.label || (product.contactLens?.lensesPerBox ? `${product.contactLens.lensesPerBox} lenses/box` : '—')}</td><td className="px-4 py-3">{formatPrice(product.price)}</td><td className="px-4 py-3">{product.stock}</td><td className="px-4 py-3"><div className="flex gap-2"><Button size="icon" variant="ghost" aria-label={`Edit ${product.name}`} onClick={() => setEditing(product)}><FiEdit2 /></Button><Button size="icon" variant="ghost" aria-label={`Delete ${product.name}`} onClick={() => destroy(product)}><FiTrash2 /></Button></div></td></tr>)}</tbody></table></div>
       ) : <EmptyState icon={<FiPackage />} title="No contact-lens products yet" description="Add clear contacts, colour contacts, solutions, or accessories for the contact-lens catalogue." action={<Button onClick={newProduct}>Add contact lens</Button>} />}
 
-      <ProductEditorModal product={editing} categories={categories} brands={brands} saving={saving} onClose={() => setEditing(null)} onSave={save} contactLensMode fixedCategoryId={contactCategory?._id} />
+      <ProductEditorModal
+        product={editing}
+        lensPackages={normalizeFrameLenses(lensConfiguration).packages}
+        lensPackagesUnavailable={lensError || lensesLoading}
+        categories={categories}
+        brands={brands}
+        saving={saving}
+        onClose={() => setEditing(null)}
+        onSave={save}
+        contactLensMode
+        fixedCategoryId={contactCategory?._id}
+      />
     </div>
   );
 }

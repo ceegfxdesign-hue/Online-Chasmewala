@@ -9,6 +9,19 @@ export const settingsService = {
   },
   async update(data) {
     const settings = await this.get();
+    if (Array.isArray(data?.frameLensConfiguration?.packages)) {
+      data = {
+        ...data,
+        frameLensConfiguration: {
+          ...data.frameLensConfiguration,
+          packages: data.frameLensConfiguration.packages.map((pack) =>
+            Array.isArray(pack.enabledProductTypes)
+              ? { ...pack, enabledProductTypes: [...new Set(pack.enabledProductTypes)] }
+              : pack
+          ),
+        },
+      };
+    }
     return settingsRepository.updateById(settings._id, data);
   },
 };

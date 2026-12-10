@@ -2,11 +2,16 @@
 import { useState } from 'react';
 import { Button, Checkbox, Input, Modal, Select, Textarea } from '@/components/ui';
 import { useGetSettingsQuery, useUpdateSettingsMutation } from '@/features/admin/adminApi';
-import { normalizeFrameLenses } from '@/lib/frameLenses';
+import {
+  LENS_PACKAGE_PRODUCT_TYPES,
+  getPackageEnabledProductTypes,
+  normalizeFrameLenses,
+} from '@/lib/frameLenses';
 import { useToast } from '@/contexts/ToastContext';
 import { formatPrice, extractErrorMessage } from '@/lib/format';
 import { LensMediaInput } from '@/components/admin/LensMediaInput';
-import { enablePackageOnAllFrames } from '@/features/products/lensPackageSync';
+import { EnableForDropdown } from '@/components/admin/EnableForDropdown';
+import { updatePackageProductTypes } from '@/features/products/lensPackageSync';
 
 const emptyPackage = {
   id: '',
@@ -22,6 +27,7 @@ const emptyPackage = {
   featureIcons: [],
   categories: [],
   powerTypes: [],
+  enabledProductTypes: [],
   imageUrl: '',
   videoUrl: '',
   detailImageUrl: '',
@@ -39,7 +45,6 @@ export default function AdminLensPackagesPage() {
   const [draft, setDraft] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [idTouched, setIdTouched] = useState(false);
-  const [enableOnAll, setEnableOnAll] = useState(false);
   const [syncingId, setSyncingId] = useState(null);
   const [formErrors, setFormErrors] = useState({});
   const [uploads, setUploads] = useState(0);
@@ -55,34 +60,34 @@ export default function AdminLensPackagesPage() {
   const open = (pack) => {
     setEditingId(pack?.id || null);
     setIdTouched(Boolean(pack?.id));
-    setEnableOnAll(false);
     setFormErrors({});
-    setDraft(structuredClone({ ...emptyPackage, ...pack }));
+    setDraft(
+      structuredClone({
+        ...emptyPackage,
+        ...pack,
+        enabledProductTypes: pack ? getPackageEnabledProductTypes(pack) : [],
+      })
+    );
   };
 
-  const syncToAllFrames = async (packageId, packageName, { skipConfirm = false } = {}) => {
-    if (
-      !skipConfirm &&
-      !window.confirm(
-        `Enable "${packageName}" on all existing frames that currently restrict lens packages?`
-      )
-    ) {
-      return;
-    }
-    setSyncingId(packageId);
+  const applyProductTypes = async (pack, productTypes) => {
+    setSyncingId(pack.id);
     try {
-      const { targetedCount, updatedCount, failedCount } = await enablePackageOnAllFrames(packageId);
-      if (targetedCount === 0) {
-        toast.success(`All frames already include "${packageName}".`);
-      } else if (failedCount > 0) {
-        toast.error(
-          `Enabled "${packageName}" on ${updatedCount} frames, but ${failedCount} failed to update.`
-        );
+      const result = await updatePackageProductTypes(pack.id, productTypes);
+      const selectedLabels = LENS_PACKAGE_PRODUCT_TYPES.filter((type) =>
+        result.enabledProductTypes.includes(type.id)
+      ).map((type) => type.label);
+      if (selectedLabels.length === 0) {
+        toast.success(`Removed category-wide assignments for "${pack.name}".`);
       } else {
-        toast.success(`Enabled "${packageName}" on ${updatedCount} frames.`);
+        toast.success(`Enabled "${pack.name}" for ${selectedLabels.join(', ')}.`);
       }
+      return result;
     } catch (error) {
-      toast.error(extractErrorMessage(error, `Unable to enable "${packageName}" on frames`));
+      toast.error(
+        extractErrorMessage(error, `Unable to update product types for "${pack.name}"`)
+      );
+      throw error;
     } finally {
       setSyncingId(null);
     }
@@ -191,16 +196,23 @@ export default function AdminLensPackagesPage() {
       videoUrl: (draft.videoUrl || '').trim(),
       detailImageUrl: (draft.detailImageUrl || '').trim(),
       comparisonImageUrl: (draft.comparisonImageUrl || '').trim(),
+      enabledProductTypes: [...new Set(draft.enabledProductTypes || [])],
     };
 
     const packages = editingId
       ? configuration.packages.map((pack) => (pack.id === editingId ? clean : pack))
       : [...configuration.packages, clean];
     if (await persist(packages)) {
-      const shouldSync = enableOnAll;
+      const selectedTypes = clean.enabledProductTypes;
       setDraft(null);
-      if (shouldSync) {
-        await syncToAllFrames(clean.id, clean.name, { skipConfirm: true });
+      if (selectedTypes.length > 0) {
+        try {
+          await updatePackageProductTypes(clean.id, selectedTypes);
+        } catch (error) {
+          toast.error(
+            extractErrorMessage(error, `Saved "${clean.name}", but failed to sync product types`)
+          );
+        }
       }
     }
   };
@@ -288,8 +300,9 @@ export default function AdminLensPackagesPage() {
         <div>
           <h1 className="text-h3 text-navy-900">Lens Packages</h1>
           <p className="mt-1 text-sm text-navy-500">
-            Create packages here, then enable them across all frames or for individual frames in
-            Products. Prices are lens-only additions; customer cards show frame + lens totals.
+            Create packages here, then enable them for Eyeglasses, Sunglasses, or Contact Lenses, or
+            manage overrides on individual products. Prices are lens-only additions; customer cards
+            show total prices.
           </p>
         </div>
         <Button onClick={() => open()} disabled={saving}>
@@ -344,16 +357,12 @@ export default function AdminLensPackagesPage() {
                     >
                       Edit
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
+                    <EnableForDropdown
+                      pack={pack}
                       loading={syncingId === pack.id}
                       disabled={saving || (Boolean(syncingId) && syncingId !== pack.id)}
-                      onClick={() => syncToAllFrames(pack.id, pack.name)}
-                      aria-label={'Enable ' + pack.name + ' on all frames'}
-                    >
-                      Enable on all frames
-                    </Button>
+                      onApply={applyProductTypes}
+                    />
                     <Button
                       variant="ghost"
                       size="sm"
@@ -591,11 +600,30 @@ export default function AdminLensPackagesPage() {
                 checked={draft.isRecommended}
                 onChange={(event) => update('isRecommended', event.target.checked)}
               />
-              <Checkbox
-                label="Also enable on all existing frames with custom lens lists"
-                checked={enableOnAll}
-                onChange={(event) => setEnableOnAll(event.target.checked)}
-              />
+              <fieldset className="rounded-xl border border-navy-200 p-3">
+                <legend className="text-sm font-semibold">Enable for product types</legend>
+                <p className="mb-2 text-xs text-navy-500">
+                  Selected product types inherit this package automatically. Leave unchecked for
+                  individual product assignment only.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  {LENS_PACKAGE_PRODUCT_TYPES.map((type) => (
+                    <Checkbox
+                      key={type.id}
+                      label={type.label}
+                      checked={(draft.enabledProductTypes || []).includes(type.id)}
+                      onChange={(event) =>
+                        update(
+                          'enabledProductTypes',
+                          event.target.checked
+                            ? [...new Set([...(draft.enabledProductTypes || []), type.id])]
+                            : (draft.enabledProductTypes || []).filter((id) => id !== type.id)
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              </fieldset>
               <Button type="submit" loading={saving} disabled={Boolean(uploads)}>
                 Save package
               </Button>

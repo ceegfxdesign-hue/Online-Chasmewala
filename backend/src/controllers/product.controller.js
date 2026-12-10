@@ -59,8 +59,11 @@ export const productController = {
   }),
 
   enableLensPackage: asyncHandler(async (req, res) => {
-    const data = await productService.enableLensPackageOnAllFrames(req.body.packageId);
-    return sendSuccess(res, { message: 'Lens package enabled on frames', data });
+    const data = await productService.enableLensPackage(req.body.packageId, req.body.productTypes);
+    const message = Array.isArray(req.body.productTypes)
+      ? 'Lens package product-type assignments updated'
+      : 'Lens package enabled on frames';
+    return sendSuccess(res, { message, data });
   }),
 
   create: asyncHandler(async (req, res) => {

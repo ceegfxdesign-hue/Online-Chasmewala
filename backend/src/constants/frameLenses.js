@@ -1,3 +1,10 @@
+/** Canonical product-type identifiers (matching Category slugs) eligible for lens packages. */
+export const LENS_PACKAGE_PRODUCT_TYPES = Object.freeze([
+  'eyeglasses',
+  'sunglasses',
+  'contact-lenses',
+]);
+
 /** Initial frame lens catalogue; saved administrator values take precedence. */
 export const DEFAULT_FRAME_LENS_CONFIGURATION = {
   powerTypes: [
@@ -104,6 +111,7 @@ export const DEFAULT_FRAME_LENS_CONFIGURATION = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: 'Free Lenses',
       ribbonColor: 'blue',
       warranty: '',
@@ -125,6 +133,7 @@ export const DEFAULT_FRAME_LENS_CONFIGURATION = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',
@@ -146,6 +155,7 @@ export const DEFAULT_FRAME_LENS_CONFIGURATION = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',
@@ -167,6 +177,7 @@ export const DEFAULT_FRAME_LENS_CONFIGURATION = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',
@@ -188,6 +199,7 @@ export const DEFAULT_FRAME_LENS_CONFIGURATION = {
       isRecommended: false,
       isActive: true,
       powerTypes: ['single-vision', 'zero-power', 'progressive'],
+      enabledProductTypes: ['eyeglasses'],
       ribbonText: '',
       ribbonColor: 'none',
       warranty: '',

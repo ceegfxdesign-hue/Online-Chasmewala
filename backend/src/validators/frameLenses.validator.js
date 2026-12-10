@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LENS_PACKAGE_PRODUCT_TYPES } from '../constants/frameLenses.js';
 const id = z
   .string()
   .regex(/^[a-z0-9-]+$/, 'Use lowercase letters, numbers, and hyphens only (e.g. blu-thin)')
@@ -60,6 +61,10 @@ export const frameLensSchema = z
           badge: text.optional(),
           categories: z.array(id).max(24).optional(),
           powerTypes: z.array(id).max(12),
+          enabledProductTypes: z
+            .array(z.enum(LENS_PACKAGE_PRODUCT_TYPES))
+            .max(LENS_PACKAGE_PRODUCT_TYPES.length)
+            .optional(),
           imageUrl: url.optional(),
           isRecommended: z.boolean().optional(),
           isActive: z.boolean(),

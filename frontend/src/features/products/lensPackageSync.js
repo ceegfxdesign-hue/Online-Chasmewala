@@ -17,8 +17,36 @@ function isFrameCandidate(product, packageId) {
 }
 
 /**
- * Add `packageId` to every non-contact-lens frame that currently restricts
- * `availableLensPackages` to a custom list and does not yet include it.
+ * Persist product-type assignments (`eyeglasses`, `sunglasses`, `contact-lenses`)
+ * for a lens package and sync eligible products that maintain custom lists.
+ */
+export async function updatePackageProductTypes(packageId, productTypes) {
+  const uniqueTypes = [...new Set(productTypes || [])];
+  const res = await api.post('/products/admin/enable-lens-package', {
+    packageId,
+    productTypes: uniqueTypes,
+  });
+  const data = res.data?.data || {};
+  store.dispatch(
+    baseApi.util.invalidateTags([
+      'Admin',
+      { type: 'Product', id: 'LIST' },
+      { type: 'Product', id: 'ADMIN_LIST' },
+    ])
+  );
+  return {
+    packageId: data.packageId || packageId,
+    enabledProductTypes: data.enabledProductTypes || uniqueTypes,
+    eligibleCount: data.eligibleCount || 0,
+    targetedCount: data.targetedCount || 0,
+    updatedCount: data.updatedCount || 0,
+    failedCount: 0,
+  };
+}
+
+/**
+ * Legacy helper: add `packageId` to every non-contact-lens frame that currently
+ * restricts `availableLensPackages` to a custom list and does not yet include it.
  */
 export async function enablePackageOnAllFrames(packageId) {
   try {
@@ -36,8 +64,6 @@ export async function enablePackageOnAllFrames(packageId) {
       failedCount: 0,
     };
   } catch (error) {
-    // Fall back to per-product PATCH only when talking to an older backend that
-    // does not yet expose the bulk endpoint.
     if (error?.status !== 404) {
       throw error;
     }

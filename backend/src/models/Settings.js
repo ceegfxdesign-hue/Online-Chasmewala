@@ -1,5 +1,5 @@
-import { DEFAULT_FRAME_LENS_CONFIGURATION } from '../constants/frameLenses.js';
-export { DEFAULT_FRAME_LENS_CONFIGURATION } from '../constants/frameLenses.js';
+import { DEFAULT_FRAME_LENS_CONFIGURATION, LENS_PACKAGE_PRODUCT_TYPES } from '../constants/frameLenses.js';
+export { DEFAULT_FRAME_LENS_CONFIGURATION, LENS_PACKAGE_PRODUCT_TYPES } from '../constants/frameLenses.js';
 import mongoose from 'mongoose';
 
 export const DEFAULT_TRUST_BENEFITS = [
@@ -134,6 +134,10 @@ const frameLensPackageSchema = new mongoose.Schema(
     featureIcons: { type: [String], default: undefined }, videoUrl: String,
     price: { type: Number, min: 0, default: 0 },
     powerTypes: [{ type: String, trim: true }],
+    enabledProductTypes: {
+      type: [{ type: String, enum: LENS_PACKAGE_PRODUCT_TYPES }],
+      default: undefined,
+    },
     isActive: { type: Boolean, default: true },
   },
   { _id: false }
@@ -232,7 +236,15 @@ const settingsSchema = new mongoose.Schema(
       packageCategories: { type: [new mongoose.Schema({ id: String, label: String, order: Number, isActive: Boolean }, { _id: false })], default: () => DEFAULT_FRAME_LENS_CONFIGURATION.packageCategories },
       generalSettings: { type: new mongoose.Schema({ uiText: { type: Object }, drawerTitle: String, stepLabels: [String], learnMoreUrl: String, showRunningTotal: Boolean, ctaText: String, noPrescriptionMessage: String, autoAdvance: Boolean }, { _id: false }), default: () => DEFAULT_FRAME_LENS_CONFIGURATION.generalSettings },
       powerTypes: { type: [frameLensPowerTypeSchema], default: () => DEFAULT_FRAME_LENS_CONFIGURATION.powerTypes.map((item) => ({ ...item })) },
-      packages: { type: [frameLensPackageSchema], default: () => DEFAULT_FRAME_LENS_CONFIGURATION.packages.map((item) => ({ ...item, powerTypes: [...item.powerTypes] })) },
+      packages: {
+        type: [frameLensPackageSchema],
+        default: () =>
+          DEFAULT_FRAME_LENS_CONFIGURATION.packages.map((item) => ({
+            ...item,
+            powerTypes: [...item.powerTypes],
+            enabledProductTypes: [...item.enabledProductTypes],
+          })),
+      },
       prescriptionFields: { type: [frameLensPrescriptionFieldSchema], default: () => DEFAULT_FRAME_LENS_CONFIGURATION.prescriptionFields.map((item) => ({ ...item, powerTypes: [...item.powerTypes] })) },
     },
   },

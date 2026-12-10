@@ -17,4 +17,35 @@ describe('per-frame lens packages', () => {
   await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
   expect(save.mock.calls[1][0].availableLensPackages).toEqual([]);
  });
+
+ it('supports individual lens package overrides on compatible contact lenses and excludes solutions', () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  const { rerender } = render(
+   <ProductEditorModal
+    product={{_id:'cl1', name:'Clear CL', images:['https://example.com/cl.jpg'], gender:'unisex', genders:['unisex'], category:'contact-lenses', contactLens:{kind:'clear', powerModes:['with-power']}, availableLensPackages:['blu-screen']}}
+    categories={[{_id:'contact-lenses', name:'Contact Lenses', slug:'contact-lenses'}]}
+    brands={[]}
+    onClose={vi.fn()}
+    onSave={save}
+    contactLensMode
+    fixedCategoryId="contact-lenses"
+    lensPackages={[{id:'anti-glare', name:'Anti-Glare Premium'}, {id:'blu-screen', name:'BLU Screen'}]}
+   />
+  );
+  expect(screen.getByLabelText('BLU Screen')).toBeChecked();
+
+  rerender(
+   <ProductEditorModal
+    product={{_id:'sol1', name:'Solution', images:['https://example.com/sol.jpg'], gender:'unisex', genders:['unisex'], category:'contact-lenses', contactLens:{kind:'solution', powerModes:['zero-power']}, availableLensPackages:['blu-screen']}}
+    categories={[{_id:'contact-lenses', name:'Contact Lenses', slug:'contact-lenses'}]}
+    brands={[]}
+    onClose={vi.fn()}
+    onSave={save}
+    contactLensMode
+    fixedCategoryId="contact-lenses"
+    lensPackages={[{id:'anti-glare', name:'Anti-Glare Premium'}, {id:'blu-screen', name:'BLU Screen'}]}
+   />
+  );
+  expect(screen.queryByText('Available Lens Packages for this product')).not.toBeInTheDocument();
+ });
 });
