@@ -5,11 +5,29 @@
  */
 import { baseApi } from '@/services/baseApi';
 
+function isUnsupportedRandomSortError(error, params) {
+  if (params?.sort !== 'random' || error?.status !== 422 || !Array.isArray(error?.errors)) {
+    return false;
+  }
+  return error.errors.some((entry) => entry?.field === 'sort' || entry?.field === 'seed');
+}
+
 export const productApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getProducts: builder.query({
-      query: (params) => ({ url: '/products', params }),
-      transformResponse: (res) => ({ items: res.data, meta: res.meta }),
+      // Fall back to the backend's default sort if a staggered deployment has
+      // not yet rolled out the `sort=random` validator update.
+      async queryFn(params, _queryApi, _extraOptions, fetchWithBQ) {
+        const result = await fetchWithBQ({ url: '/products', params });
+        if (result.error && isUnsupportedRandomSortError(result.error, params)) {
+          const { sort: _sort, seed: _seed, ...fallbackParams } = params || {};
+          const fallback = await fetchWithBQ({ url: '/products', params: fallbackParams });
+          if (fallback.error) return { error: fallback.error };
+          return { data: { items: fallback.data.data, meta: fallback.data.meta } };
+        }
+        if (result.error) return { error: result.error };
+        return { data: { items: result.data.data, meta: result.data.meta } };
+      },
       providesTags: (result) =>
         result
           ? [...result.items.map((p) => ({ type: 'Product', id: p._id })), { type: 'Product', id: 'LIST' }]
