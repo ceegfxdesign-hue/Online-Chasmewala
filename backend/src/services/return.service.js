@@ -6,7 +6,7 @@ import mongoose from 'mongoose';
 import { returnRepository, orderRepository, userRepository } from '../repositories/index.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
-import { buildSearchRegex, buildDateRangeFilter } from '../utils/adminQuery.js';
+import { buildSearchRegex } from '../utils/adminQuery.js';
 import { RETURN_STATUS, ORDER_STATUS } from '../constants/index.js';
 import { eventBus, EVENTS } from '../events/eventBus.js';
 
@@ -71,8 +71,6 @@ export const returnService = {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
     if (query.status) filter.status = query.status;
-    const createdAt = buildDateRangeFilter(query.from, query.to);
-    if (createdAt) filter.createdAt = createdAt;
     const rx = buildSearchRegex(query.search);
     if (rx) {
       const [matchingOrders, matchingUsers] = await Promise.all([

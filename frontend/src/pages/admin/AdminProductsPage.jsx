@@ -1,63 +1,41 @@
-import { useState } from 'react';
-import { FiBox, FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
-import { Button, EmptyState, Pagination, Select, Skeleton } from '@/components/ui';
-import { AdminFilterBar } from '@/components/admin/AdminFilterBar';
+import { useEffect, useState } from 'react';
+import { FiBox, FiEdit2, FiPlus, FiSearch, FiTrash2 } from 'react-icons/fi';
+import { Button, EmptyState, Input, Pagination, Skeleton } from '@/components/ui';
 import { ProductEditorModal } from '@/components/admin/ProductEditorModal';
-import { useGetAdminBrandsQuery } from '@/features/admin/adminApi';
 import {
   useCreateProductMutation,
   useDeleteProductMutation,
   useGetAdminProductsQuery,
+  useGetBrandsQuery,
   useGetCategoriesQuery,
   useUpdateProductMutation,
 } from '@/features/products/productApi';
-import { useAdminQueryState } from '@/hooks/useAdminQueryState';
+import { useDebounce } from '@/hooks/useDebounce';
 import { useToast } from '@/contexts/ToastContext';
 import { useGetFrameLensConfigurationQuery } from '@/features/settings/settingsApi';
 import { normalizeFrameLenses } from '@/lib/frameLenses';
 import { formatPrice, extractErrorMessage } from '@/lib/format';
 
-const STOCK_OPTIONS = [
-  { value: '', label: 'All stock levels' },
-  { value: 'in_stock', label: 'In stock' },
-  { value: 'low_stock', label: 'Low stock' },
-  { value: 'out_of_stock', label: 'Out of stock' },
-];
-
-const PUBLISHED_OPTIONS = [
-  { value: '', label: 'All statuses' },
-  { value: 'true', label: 'Published' },
-  { value: 'false', label: 'Unpublished' },
-];
-
 /** Complete product administration page, including the PDP configuration editor. */
 export function AdminProductsPage() {
-  const {
-    page,
-    search,
-    searchDraft,
-    filters,
-    hasActiveFilters,
-    setSearchDraft,
-    setPage,
-    setFilter,
-    applySearch,
-    clearAll,
-  } = useAdminQueryState({ category: '', brand: '', stockStatus: '', isActive: '' });
-
   const { data: lensConfiguration, isError: lensError, isLoading: lensesLoading } = useGetFrameLensConfigurationQuery();
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300).trim();
+  const [queryState, setQueryState] = useState({ page: 1, search: '' });
+
+  useEffect(() => {
+    setQueryState((prev) =>
+      prev.search === debouncedSearch ? prev : { page: 1, search: debouncedSearch }
+    );
+  }, [debouncedSearch]);
+
   const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminProductsQuery({
-    page,
-    limit: 20,
-    ...(search ? { search } : {}),
-    ...(filters.category ? { category: filters.category } : {}),
-    ...(filters.brand ? { brand: filters.brand } : {}),
-    ...(filters.stockStatus ? { stockStatus: filters.stockStatus } : {}),
-    ...(filters.isActive ? { isActive: filters.isActive } : {}),
+    page: queryState.page,
+    limit: 50,
+    ...(queryState.search ? { search: queryState.search } : {}),
   });
   const { data: categories = [] } = useGetCategoriesQuery();
-  const { data: brandsData } = useGetAdminBrandsQuery({ limit: 100 });
-  const brands = brandsData?.items || [];
+  const { data: brands = [] } = useGetBrandsQuery();
   const [create] = useCreateProductMutation();
   const [update] = useUpdateProductMutation();
   const [remove] = useDeleteProductMutation();
@@ -66,6 +44,11 @@ export function AdminProductsPage() {
   const toast = useToast();
   const products = data?.items || [];
   const meta = data?.meta;
+
+  const clearSearch = () => {
+    setSearch('');
+    setQueryState({ page: 1, search: '' });
+  };
 
   const save = async (body) => {
     setSaving(true);
@@ -82,8 +65,8 @@ export function AdminProductsPage() {
     try {
       await remove(product._id).unwrap();
       toast.success('Product deleted');
-    } catch (error) {
-      toast.error(extractErrorMessage(error, 'Unable to delete product'));
+    } catch (err) {
+      toast.error(extractErrorMessage(err, 'Unable to delete product'));
     }
   };
 
@@ -97,50 +80,28 @@ export function AdminProductsPage() {
         <Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add product</Button>
       </div>
 
-      <AdminFilterBar
-        searchValue={searchDraft}
-        onSearchChange={setSearchDraft}
-        onSearchSubmit={applySearch}
-        searchPlaceholder="Search by product name, SKU, brand or category"
-        searchAriaLabel="Search products"
-        hasActiveFilters={hasActiveFilters}
-        onClearFilters={clearAll}
-      >
-        <Select
-          aria-label="Filter products by category"
-          containerClassName="w-full sm:w-44"
-          value={filters.category}
-          options={[
-            { value: '', label: 'All categories' },
-            ...categories.map((cat) => ({ value: cat._id, label: cat.name })),
-          ]}
-          onChange={(event) => setFilter('category', event.target.value)}
-        />
-        <Select
-          aria-label="Filter products by brand"
-          containerClassName="w-full sm:w-44"
-          value={filters.brand}
-          options={[
-            { value: '', label: 'All brands' },
-            ...brands.map((brand) => ({ value: brand._id, label: brand.name })),
-          ]}
-          onChange={(event) => setFilter('brand', event.target.value)}
-        />
-        <Select
-          aria-label="Filter products by stock availability"
-          containerClassName="w-full sm:w-44"
-          value={filters.stockStatus}
-          options={STOCK_OPTIONS}
-          onChange={(event) => setFilter('stockStatus', event.target.value)}
-        />
-        <Select
-          aria-label="Filter products by published status"
-          containerClassName="w-full sm:w-40"
-          value={filters.isActive}
-          options={PUBLISHED_OPTIONS}
-          onChange={(event) => setFilter('isActive', event.target.value)}
-        />
-      </AdminFilterBar>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="w-full max-w-md">
+          <Input
+            value={search}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setSearch(nextValue);
+              if (!nextValue.trim() && queryState.search) {
+                setQueryState({ page: 1, search: '' });
+              }
+            }}
+            leftIcon={<FiSearch />}
+            placeholder="Search products, SKU, brand or category"
+            aria-label="Search products"
+          />
+        </div>
+        {(search || queryState.search) && (
+          <Button type="button" variant="ghost" onClick={clearSearch}>
+            Clear
+          </Button>
+        )}
+      </div>
 
       {isLoading ? (
         <div className="space-y-3"><Skeleton className="h-20" /><Skeleton className="h-52" /></div>
@@ -162,14 +123,7 @@ export function AdminProductsPage() {
               <tbody className="divide-y divide-navy-100">
                 {products.map((product) => (
                   <tr key={product._id}>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-navy-900">{product.name}</p>
-                      <p className="mt-0.5 text-xs text-navy-400">
-                        {[product.brand?.name, product.category?.name, `${product.variants?.length || 0} colours · ${product.frameSize || 'standard'} fit`]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    </td>
+                    <td className="px-4 py-3"><p className="font-medium text-navy-900">{product.name}</p><p className="mt-0.5 text-xs text-navy-400">{product.variants?.length || 0} colours · {product.frameSize || 'standard'} fit</p></td>
                     <td className="px-4 py-3 text-navy-500">{product.sku}</td>
                     <td className="px-4 py-3">{formatPrice(product.price)}</td>
                     <td className="px-4 py-3">{product.stock}</td>
@@ -185,21 +139,23 @@ export function AdminProductsPage() {
               className="mt-6"
               page={meta.page}
               totalPages={meta.totalPages}
-              onChange={setPage}
+              onChange={(nextPage) => setQueryState((prev) => ({ ...prev, page: nextPage }))}
             />
           )}
         </>
+      ) : queryState.search ? (
+        <EmptyState
+          icon={<FiBox />}
+          title="No matching products"
+          description={`No products match “${queryState.search}”.`}
+          action={<Button variant="secondary" onClick={clearSearch}>Clear search</Button>}
+        />
       ) : (
         <EmptyState
+          icon={<FiBox />}
           title="No products found"
-          description={hasActiveFilters ? 'Try clearing or adjusting your current search and filters.' : 'Create your first product to start building the catalogue.'}
-          action={
-            hasActiveFilters ? (
-              <Button variant="secondary" onClick={clearAll}>Clear filters</Button>
-            ) : (
-              <Button onClick={() => setEditing({})}>Add product</Button>
-            )
-          }
+          description="Create your first product to start building the catalogue."
+          action={<Button onClick={() => setEditing({})}>Add product</Button>}
         />
       )}
 

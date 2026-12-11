@@ -1,7 +1,7 @@
 /** Dedicated package catalogue editor; shares the frame-lens settings source. */
 import { useState } from 'react';
+import { FiSearch } from 'react-icons/fi';
 import { Button, Checkbox, EmptyState, Input, Modal, Select, Textarea } from '@/components/ui';
-import { AdminFilterBar } from '@/components/admin/AdminFilterBar';
 import { useGetSettingsQuery, useUpdateSettingsMutation } from '@/features/admin/adminApi';
 import {
   LENS_PACKAGE_PRODUCT_TYPES,
@@ -50,48 +50,21 @@ export default function AdminLensPackagesPage() {
   const [formErrors, setFormErrors] = useState({});
   const [uploads, setUploads] = useState(0);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [productTypeFilter, setProductTypeFilter] = useState('');
   const mediaBusy = (busy) => setUploads((count) => Math.max(0, count + (busy ? 1 : -1)));
   const toast = useToast();
   const configuration = normalizeFrameLenses(data?.frameLensConfiguration);
   const normalizedSearch = search.trim().toLowerCase();
-  const hasActiveFilters = Boolean(
-    normalizedSearch || statusFilter || categoryFilter || productTypeFilter
-  );
-  const clearFilters = () => {
-    setSearch('');
-    setStatusFilter('');
-    setCategoryFilter('');
-    setProductTypeFilter('');
-  };
   const filteredPackages = configuration.packages.filter((pack) => {
-    if (statusFilter === 'active' && pack.isActive === false) return false;
-    if (statusFilter === 'inactive' && pack.isActive !== false) return false;
-    if (categoryFilter) {
-      const packCategories = pack.categories || [];
-      if (categoryFilter === 'all') {
-        if (packCategories.length > 0 && !packCategories.includes('all')) return false;
-      } else if (!packCategories.includes(categoryFilter)) {
-        return false;
-      }
-    }
-    if (productTypeFilter && !getPackageEnabledProductTypes(pack).includes(productTypeFilter)) {
-      return false;
-    }
-    if (normalizedSearch) {
-      const categoryLabels = pack.categories?.length
-        ? configuration.packageCategories
-            .filter((cat) => pack.categories.includes(cat.id))
-            .flatMap((cat) => [cat.label, cat.id])
-        : ['all'];
-      const haystack = [pack.name, pack.ribbonText, ...categoryLabels]
-        .filter(Boolean)
-        .map((value) => String(value).toLowerCase());
-      if (!haystack.some((value) => value.includes(normalizedSearch))) return false;
-    }
-    return true;
+    if (!normalizedSearch) return true;
+    const categoryLabels = pack.categories?.length
+      ? configuration.packageCategories
+          .filter((cat) => pack.categories.includes(cat.id))
+          .flatMap((cat) => [cat.label, cat.id])
+      : ['all'];
+    const haystack = [pack.name, pack.ribbonText, ...categoryLabels]
+      .filter(Boolean)
+      .map((value) => String(value).toLowerCase());
+    return haystack.some((value) => value.includes(normalizedSearch));
   });
   const update = (key, value) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -351,52 +324,22 @@ export default function AdminLensPackagesPage() {
           Add Lens Package
         </Button>
       </div>
-      <AdminFilterBar
-        searchValue={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search by package name, ribbon or category"
-        searchAriaLabel="Search lens packages"
-        hasActiveFilters={hasActiveFilters}
-        onClearFilters={clearFilters}
-      >
-        <Select
-          aria-label="Filter lens packages by status"
-          containerClassName="w-full sm:w-40"
-          value={statusFilter}
-          options={[
-            { value: '', label: 'All statuses' },
-            { value: 'active', label: 'Active' },
-            { value: 'inactive', label: 'Inactive' },
-          ]}
-          onChange={(event) => setStatusFilter(event.target.value)}
-        />
-        <Select
-          aria-label="Filter lens packages by category"
-          containerClassName="w-full sm:w-48"
-          value={categoryFilter}
-          options={[
-            { value: '', label: 'All categories' },
-            ...configuration.packageCategories.map((cat) => ({
-              value: cat.id,
-              label: cat.label,
-            })),
-          ]}
-          onChange={(event) => setCategoryFilter(event.target.value)}
-        />
-        <Select
-          aria-label="Filter lens packages by enabled product type"
-          containerClassName="w-full sm:w-48"
-          value={productTypeFilter}
-          options={[
-            { value: '', label: 'All product types' },
-            ...LENS_PACKAGE_PRODUCT_TYPES.map((type) => ({
-              value: type.id,
-              label: type.label,
-            })),
-          ]}
-          onChange={(event) => setProductTypeFilter(event.target.value)}
-        />
-      </AdminFilterBar>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="w-full max-w-md">
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            leftIcon={<FiSearch />}
+            placeholder="Search by package name, ribbon or category"
+            aria-label="Search lens packages"
+          />
+        </div>
+        {search && (
+          <Button type="button" variant="ghost" onClick={() => setSearch('')}>
+            Clear
+          </Button>
+        )}
+      </div>
       <div className="overflow-x-auto rounded-2xl bg-surface shadow-card">
         <table className="w-full min-w-[800px] text-left text-sm">
           <thead>
@@ -471,10 +414,10 @@ export default function AdminLensPackagesPage() {
         ) : !filteredPackages.length ? (
           <EmptyState
             title="No matching lens packages"
-            description="Try adjusting your search or filter criteria."
+            description={`No lens packages match “${search.trim()}”.`}
             action={
-              <Button variant="secondary" onClick={clearFilters}>
-                Clear filters
+              <Button variant="secondary" onClick={() => setSearch('')}>
+                Clear search
               </Button>
             }
           />

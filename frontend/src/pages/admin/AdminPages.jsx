@@ -3,8 +3,7 @@ import { Helmet } from 'react-helmet-async';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { FiAlertTriangle, FiCheck, FiEdit2, FiPlus, FiSearch, FiTrash2 } from 'react-icons/fi';
 import { Button, Card, CardBody, EmptyState, Input, Modal, Pagination, Select, Skeleton, Textarea } from '@/components/ui';
-import { AdminFilterBar } from '@/components/admin/AdminFilterBar';
-import { useAdminQueryState } from '@/hooks/useAdminQueryState';
+import { useDebounce } from '@/hooks/useDebounce';
 import { useToast } from '@/contexts/ToastContext';
 import { formatDate, formatPrice, extractErrorMessage } from '@/lib/format';
 import { useCreateProductMutation, useDeleteProductMutation, useGetAdminProductsQuery, useUpdateProductMutation } from '@/features/products/productApi';
@@ -12,7 +11,7 @@ import { useGetBrandsQuery, useGetCategoriesQuery } from '@/features/products/pr
 import AdminOrdersPage from '@/pages/admin/AdminOrdersPage';
 import {
   useCreateAdminBannerMutation, useCreateAdminCouponMutation, useCreateBrandMutation, useCreateCategoryMutation, useDeleteAdminBannerMutation,
-  useDeleteAdminCouponMutation, useDeleteBrandMutation, useDeleteCategoryMutation, useGetAdminBannersQuery, useGetAdminBrandsQuery, useGetAdminCouponsQuery,
+  useDeleteAdminCouponMutation, useDeleteBrandMutation, useDeleteCategoryMutation, useGetAdminBannersQuery, useGetAdminCouponsQuery,
   useGetAdminReturnsQuery, useGetAdminReviewsQuery, useGetAdminUsersQuery, useGetCategorySplitQuery, useGetDashboardQuery,
   useGetLowStockQuery, useGetOrderStatusQuery, useGetRevenueQuery, useGetSalesReportQuery, useGetSettingsQuery, useModerateReviewMutation,
   useSetUserActiveMutation, useSetUserRoleMutation, useUpdateAdminBannerMutation, useUpdateAdminCouponMutation,
@@ -23,17 +22,23 @@ const colors = ['#087F7B', '#0B1428', '#C9A45C', '#526174', '#D95C55'];
 const title = (name) => <Helmet><title>{name} · Admin · Online Chasmewala</title></Helmet>;
 const Page = ({ name, children, action }) => <>{title(name)}<div className="mb-6 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-h3 text-navy-900">{name}</h1><p className="mt-1 text-sm text-navy-500">Manage your store’s {name.toLowerCase()}.</p></div>{action}</div>{children}</>;
 const Loading = () => <div className="space-y-3"><Skeleton className="h-24" /><Skeleton className="h-48" /></div>;
-const Table = ({ columns, rows, render, empty = 'Nothing to show yet.' }) => {
+const Table = ({ columns, rows, render, empty = 'Nothing to show yet.', searchPlaceholder, searchAriaLabel, getSearchText }) => {
   const [search, setSearch] = useState('');
   const normalizedSearch = search.trim().toLowerCase();
   const visibleRows = normalizedSearch
-    ? rows.filter((row) => JSON.stringify(row).toLowerCase().includes(normalizedSearch))
+    ? rows.filter((row) => String(getSearchText ? getSearchText(row) : JSON.stringify(row)).toLowerCase().includes(normalizedSearch))
     : rows;
   if (!rows.length) return <EmptyState title={empty} />;
   return <>
-    <div className="mb-4 max-w-md"><Input value={search} onChange={(event) => setSearch(event.target.value)} leftIcon={<FiSearch />} placeholder={`Search ${columns.slice(0, 3).join(', ').toLowerCase()}`} aria-label={`Search ${columns.join(', ')}`} /></div>
-    <div className="overflow-x-auto rounded-2xl bg-surface shadow-card"><table className="w-full min-w-[650px] text-left text-sm"><thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400"><tr>{columns.map((column) => <th key={column} className="px-4 py-3 font-semibold">{column}</th>)}</tr></thead><tbody className="divide-y divide-navy-100">{visibleRows.map(render)}</tbody></table></div>
-    {!visibleRows.length && <p className="mt-4 text-sm text-navy-500">No matching results for “{search}”.</p>}
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="w-full max-w-md"><Input value={search} onChange={(event) => setSearch(event.target.value)} leftIcon={<FiSearch />} placeholder={searchPlaceholder || `Search ${columns.slice(0, 3).join(', ').toLowerCase()}`} aria-label={searchAriaLabel || `Search ${columns.join(', ')}`} /></div>
+      {search && <Button type="button" variant="ghost" onClick={() => setSearch('')}>Clear</Button>}
+    </div>
+    {visibleRows.length ? (
+      <div className="overflow-x-auto rounded-2xl bg-surface shadow-card"><table className="w-full min-w-[650px] text-left text-sm"><thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400"><tr>{columns.map((column) => <th key={column} className="px-4 py-3 font-semibold">{column}</th>)}</tr></thead><tbody className="divide-y divide-navy-100">{visibleRows.map(render)}</tbody></table></div>
+    ) : (
+      <EmptyState title="No matching results" description={`No matching results for “${search.trim()}”.`} action={<Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>} />
+    )}
   </>;
 };
 const StatusSelect = ({ value, options, onChange }) => <select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-lg border border-navy-200 bg-surface px-2 py-1 text-xs font-medium text-navy-700 focus:border-brand-500 focus:outline-none">{options.map((o) => <option key={o} value={o}>{o.replaceAll('_', ' ')}</option>)}</select>;
@@ -53,8 +58,8 @@ export function OrdersPage() {
 
 function CatalogPage({ kind }) {
   const isCategory = kind === 'Category';
-  const { data: categories = [], isLoading: catsLoading } = useGetCategoriesQuery(undefined, { skip: !isCategory });
-  const { data: brands = [], isLoading: brandsLoading } = useGetBrandsQuery(undefined, { skip: isCategory });
+  const { data: categories = [], isLoading: catsLoading, isError: catsError, error: catsErrObj, refetch: refetchCats } = useGetCategoriesQuery(undefined, { skip: !isCategory });
+  const { data: brands = [], isLoading: brandsLoading, isError: brandsError, error: brandsErrObj, refetch: refetchBrands } = useGetBrandsQuery(undefined, { skip: isCategory });
   const [createCategory] = useCreateCategoryMutation();
   const [createBrand] = useCreateBrandMutation();
   const [updateCategory] = useUpdateCategoryMutation();
@@ -110,11 +115,20 @@ function CatalogPage({ kind }) {
     <Page name={`${kind}s`} action={<Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add {kind}</Button>}>
       {catsLoading || brandsLoading ? (
         <Loading />
+      ) : catsError || brandsError ? (
+        <EmptyState
+          title={`${kind}s could not be loaded`}
+          description={extractErrorMessage(catsErrObj || brandsErrObj, 'Check the backend connection and try again.')}
+          action={<Button onClick={isCategory ? refetchCats : refetchBrands}>Try again</Button>}
+        />
       ) : (
         <>
           <Table
             columns={[kind, 'Slug', 'Order', 'Status', 'Actions']}
             rows={rows}
+            searchPlaceholder={isCategory ? 'Search category name' : 'Search by brand name'}
+            searchAriaLabel={`Search ${kind.toLowerCase()}s`}
+            getSearchText={(item) => item.name}
             render={(x) => (
               <tr key={x._id}>
                 <td className="px-4 py-3 font-medium">{x.name}</td>
@@ -144,153 +158,7 @@ function CatalogPage({ kind }) {
     </Page>
   );
 }
-export const CategoriesPage = () => <CatalogPage kind="Category" />;
-
-const BRAND_STATUS_OPTIONS = [
-  { value: '', label: 'All statuses' },
-  { value: 'true', label: 'Active' },
-  { value: 'false', label: 'Inactive' },
-];
-
-export function BrandsPage() {
-  const {
-    page,
-    search,
-    searchDraft,
-    filters,
-    hasActiveFilters,
-    setSearchDraft,
-    setPage,
-    setFilter,
-    applySearch,
-    clearAll,
-  } = useAdminQueryState({ isActive: '' });
-  const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminBrandsQuery({
-    page,
-    limit: 20,
-    ...(search ? { search } : {}),
-    ...(filters.isActive ? { isActive: filters.isActive } : {}),
-  });
-  const [createBrand] = useCreateBrandMutation();
-  const [updateBrand] = useUpdateBrandMutation();
-  const [deleteBrand] = useDeleteBrandMutation();
-  const [editing, setEditing] = useState(null);
-  const toast = useToast();
-  const rows = data?.items || [];
-  const meta = data?.meta;
-
-  const submit = async (event) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const body = Object.fromEntries(form);
-    body.name = (body.name || '').trim();
-    if (!body.name) {
-      toast.error('Brand name is required');
-      return;
-    }
-    body.order = Number(body.order || 0);
-    body.isActive = form.get('isActive') === 'on';
-    body.isFeatured = form.get('isFeatured') === 'on';
-    if (body.description) body.description = body.description.trim();
-    if (body.logo) body.logo = body.logo.trim();
-    try {
-      if (editing?._id) await updateBrand({ id: editing._id, ...body }).unwrap();
-      else await createBrand(body).unwrap();
-      toast.success('Brand saved');
-      setEditing(null);
-    } catch (e) {
-      toast.error(extractErrorMessage(e, 'Unable to save Brand'));
-    }
-  };
-
-  const handleRemove = async (item) => {
-    if (!window.confirm(`Delete brand "${item.name}"? This cannot be undone.`)) return;
-    try {
-      await deleteBrand(item._id).unwrap();
-      toast.success('Brand deleted');
-    } catch (err) {
-      toast.error(extractErrorMessage(err, 'Unable to delete Brand'));
-    }
-  };
-
-  return (
-    <Page name="Brands" action={<Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add Brand</Button>}>
-      <AdminFilterBar
-        searchValue={searchDraft}
-        onSearchChange={setSearchDraft}
-        onSearchSubmit={applySearch}
-        searchPlaceholder="Search by brand name"
-        searchAriaLabel="Search brands"
-        hasActiveFilters={hasActiveFilters}
-        onClearFilters={clearAll}
-      >
-        <Select
-          aria-label="Filter brands by status"
-          containerClassName="w-full sm:w-44"
-          value={filters.isActive}
-          options={BRAND_STATUS_OPTIONS}
-          onChange={(event) => setFilter('isActive', event.target.value)}
-        />
-      </AdminFilterBar>
-      {isLoading ? (
-        <Loading />
-      ) : isError ? (
-        <EmptyState
-          title="Brands could not be loaded"
-          description={extractErrorMessage(error, 'Check the backend connection and try again.')}
-          action={<Button onClick={refetch}>Try again</Button>}
-        />
-      ) : rows.length === 0 ? (
-        <EmptyState
-          title="No brands found"
-          description={hasActiveFilters ? 'Try clearing or adjusting your current search and filters.' : 'Nothing to show yet.'}
-          action={hasActiveFilters ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : undefined}
-        />
-      ) : (
-        <>
-          <div className="relative overflow-x-auto rounded-2xl bg-surface shadow-card">
-            {isFetching && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand-500" />}
-            <table className="w-full min-w-[650px] text-left text-sm">
-              <thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400">
-                <tr>
-                  {['Brand', 'Slug', 'Order', 'Status', 'Actions'].map((column) => (
-                    <th key={column} className="px-4 py-3 font-semibold">{column}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-navy-100">
-                {rows.map((x) => (
-                  <tr key={x._id}>
-                    <td className="px-4 py-3 font-medium">{x.name}</td>
-                    <td className="px-4 py-3 text-navy-500">{x.slug}</td>
-                    <td className="px-4 py-3">{x.order}</td>
-                    <td className="px-4 py-3">{x.isActive ? 'Active' : 'Inactive'}</td>
-                    <td className="flex gap-2 px-4 py-3">
-                      <Button size="icon" variant="ghost" aria-label="Edit" onClick={() => setEditing(x)}><FiEdit2 /></Button>
-                      <Button size="icon" variant="ghost" aria-label="Delete" onClick={() => handleRemove(x)}><FiTrash2 /></Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={setPage} />}
-        </>
-      )}
-      <Modal open={editing !== null} onClose={() => setEditing(null)} title={`${editing?._id ? 'Edit' : 'Add'} Brand`}>
-        <form onSubmit={submit} className="space-y-4">
-          <Input name="name" label="Name" defaultValue={editing?.name} required />
-          <Input name="description" label="Description" defaultValue={editing?.description} />
-          <Input name="logo" label="Image URL" defaultValue={editing?.logo} />
-          <Input name="order" type="number" label="Display order" defaultValue={editing?.order || 0} />
-          <label className="flex gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={editing?.isActive !== false} /> Active</label>
-          <label className="flex gap-2 text-sm"><input name="isFeatured" type="checkbox" defaultChecked={editing?.isFeatured} /> Featured</label>
-          <Button type="submit" fullWidth>Save Brand</Button>
-        </form>
-      </Modal>
-    </Page>
-  );
-}
+export const CategoriesPage = () => <CatalogPage kind="Category" />; export const BrandsPage = () => <CatalogPage kind="Brand" />;
 
 export function ProductsPage() { const { data, isLoading } = useGetAdminProductsQuery({ page: 1, limit: 50 }); const { data: categories = [] } = useGetCategoriesQuery(); const { data: brands = [] } = useGetBrandsQuery(); const [create] = useCreateProductMutation(); const [update] = useUpdateProductMutation(); const [remove] = useDeleteProductMutation(); const [editing, setEditing] = useState(null); const toast = useToast(); const rows = data?.items || []; const submit = async (event) => { event.preventDefault(); const f = new FormData(event.currentTarget); const body = Object.fromEntries(f); ['price', 'mrp', 'stock', 'lowStockThreshold'].forEach((key) => { body[key] = Number(body[key] || 0); }); body.images = body.images.split('\n').map((image) => image.trim()).filter(Boolean); body.isActive = f.get('isActive') === 'on'; try { if (editing?._id) await update({ id: editing._id, ...body }).unwrap(); else await create(body).unwrap(); toast.success('Product saved'); setEditing(null); } catch (err) { toast.error(extractErrorMessage(err, 'Unable to save product')); } }; const handleRemove = async (p) => { if (!window.confirm(`Delete ${p.name}?`)) return; try { await remove(p._id).unwrap(); toast.success('Product deleted'); } catch (err) { toast.error(extractErrorMessage(err, 'Unable to delete product')); } }; return <Page name="Products" action={<Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add product</Button>}>{isLoading ? <Loading /> : <><Table columns={['Product', 'SKU', 'Price', 'Stock', 'Published', 'Actions']} rows={rows} render={(p) => <tr key={p._id}><td className="px-4 py-3 font-medium">{p.name}</td><td className="px-4 py-3 text-navy-500">{p.sku}</td><td className="px-4 py-3">{formatPrice(p.price)}</td><td className="px-4 py-3">{p.stock}</td><td className="px-4 py-3">{p.isActive ? 'Yes' : 'No'}</td><td className="flex gap-2 px-4 py-3"><Button size="icon" variant="ghost" aria-label="Edit" onClick={() => setEditing(p)}><FiEdit2 /></Button><Button size="sm" variant="danger" onClick={() => handleRemove(p)}>Delete</Button></td></tr>} empty="No products found." /><Modal open={editing !== null} onClose={() => setEditing(null)} title={`${editing?._id ? 'Edit' : 'Add'} product`} size="xl"><form onSubmit={submit} className="grid gap-4 md:grid-cols-2"><Input name="name" label="Name" defaultValue={editing?.name} required /><Input name="sku" label="SKU" defaultValue={editing?.sku} required /><Select name="category" label="Category" defaultValue={editing?.category?._id || editing?.category} options={categories.map((x) => ({ value: x._id, label: x.name }))} required /><Select name="brand" label="Brand" defaultValue={editing?.brand?._id || editing?.brand} options={brands.map((x) => ({ value: x._id, label: x.name }))} required /><Input name="price" type="number" label="Selling price" defaultValue={editing?.price} required /><Input name="mrp" type="number" label="MRP" defaultValue={editing?.mrp} required /><Input name="stock" type="number" label="Stock" defaultValue={editing?.stock || 0} /><Input name="lowStockThreshold" type="number" label="Low-stock threshold" defaultValue={editing?.lowStockThreshold || 5} /><div className="md:col-span-2"><Textarea name="description" label="Description" defaultValue={editing?.description} required /></div><div className="md:col-span-2"><Textarea name="images" label="Image URLs (one per line)" defaultValue={editing?.images?.join('\n')} required /></div><label className="flex gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={editing?.isActive !== false} /> Published</label><div className="md:col-span-2"><Button type="submit">Save product</Button></div></form></Modal></>}</Page>; }
 
@@ -660,30 +528,33 @@ const RETURN_STATUS_FILTER_OPTIONS = [
 const RETURN_ROW_STATUSES = ['requested', 'approved', 'rejected', 'picked_up', 'refunded', 'completed'];
 
 export function ReturnsPage() {
-  const {
-    page,
-    search,
-    searchDraft,
-    filters,
-    hasActiveFilters,
-    setSearchDraft,
-    setPage,
-    setFilter,
-    applySearch,
-    clearAll,
-  } = useAdminQueryState({ status: '', from: '', to: '' });
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300).trim();
+  const [queryState, setQueryState] = useState({ page: 1, search: '', status: '' });
+
+  useEffect(() => {
+    setQueryState((prev) =>
+      prev.search === debouncedSearch ? prev : { ...prev, page: 1, search: debouncedSearch }
+    );
+  }, [debouncedSearch]);
+
   const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminReturnsQuery({
-    page,
-    limit: 20,
-    ...(filters.status ? { status: filters.status } : {}),
-    ...(filters.from ? { from: filters.from } : {}),
-    ...(filters.to ? { to: filters.to } : {}),
-    ...(search ? { search } : {}),
+    page: queryState.page,
+    limit: 30,
+    ...(queryState.status ? { status: queryState.status } : {}),
+    ...(queryState.search ? { search: queryState.search } : {}),
   });
   const [update] = useUpdateAdminReturnMutation();
   const rows = data?.items || [];
   const meta = data?.meta;
   const toast = useToast();
+  const hasFilters = Boolean(search || queryState.search || queryState.status);
+
+  const clearFilters = () => {
+    setSearch('');
+    setQueryState({ page: 1, search: '', status: '' });
+  };
+
   const handleStatusChange = async (id, status) => {
     try {
       await update({ id, status }).unwrap();
@@ -694,41 +565,35 @@ export function ReturnsPage() {
   };
   return (
     <Page name="Returns">
-      <AdminFilterBar
-        searchValue={searchDraft}
-        onSearchChange={setSearchDraft}
-        onSearchSubmit={applySearch}
-        searchPlaceholder="Search by return ID, order ID, customer or product"
-        searchAriaLabel="Search returns"
-        hasActiveFilters={hasActiveFilters}
-        onClearFilters={clearAll}
-      >
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="w-full max-w-md">
+          <Input
+            value={search}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setSearch(nextValue);
+              if (!nextValue.trim() && queryState.search) {
+                setQueryState((prev) => ({ ...prev, page: 1, search: '' }));
+              }
+            }}
+            leftIcon={<FiSearch />}
+            placeholder="Search return ID, order ID, customer or product"
+            aria-label="Search returns"
+          />
+        </div>
         <Select
           aria-label="Filter returns by status"
-          containerClassName="w-full sm:w-44"
-          value={filters.status}
+          containerClassName="w-full sm:w-48"
+          value={queryState.status}
           options={RETURN_STATUS_FILTER_OPTIONS}
-          onChange={(event) => setFilter('status', event.target.value)}
+          onChange={(event) => setQueryState((prev) => ({ ...prev, page: 1, status: event.target.value }))}
         />
-        <Input
-          type="date"
-          label="From"
-          aria-label="From date"
-          containerClassName="w-full sm:w-40"
-          value={filters.from}
-          max={filters.to || undefined}
-          onChange={(event) => setFilter('from', event.target.value)}
-        />
-        <Input
-          type="date"
-          label="To"
-          aria-label="To date"
-          containerClassName="w-full sm:w-40"
-          value={filters.to}
-          min={filters.from || undefined}
-          onChange={(event) => setFilter('to', event.target.value)}
-        />
-      </AdminFilterBar>
+        {hasFilters && (
+          <Button type="button" variant="ghost" onClick={clearFilters}>
+            Clear
+          </Button>
+        )}
+      </div>
       {isLoading ? <Loading /> : isError ? (
         <EmptyState
           title="Return requests could not be loaded"
@@ -738,8 +603,8 @@ export function ReturnsPage() {
       ) : rows.length === 0 ? (
         <EmptyState
           title="No return requests found"
-          description={hasActiveFilters ? 'Try clearing or adjusting your search and filters.' : 'Nothing to show yet.'}
-          action={hasActiveFilters ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : undefined}
+          description={queryState.search || queryState.status ? 'Try clearing or adjusting your search and status filter.' : 'Nothing to show yet.'}
+          action={queryState.search || queryState.status ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined}
         />
       ) : (
         <>
@@ -786,50 +651,40 @@ export function ReturnsPage() {
               </tbody>
             </table>
           </div>
-          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={setPage} />}
+          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={(nextPage) => setQueryState((prev) => ({ ...prev, page: nextPage }))} />}
         </>
       )}
     </Page>
   );
 }
 
-const USER_ROLE_OPTIONS = [
-  { value: '', label: 'All roles' },
-  { value: 'user', label: 'User' },
-  { value: 'admin', label: 'Admin' },
-];
-
-const USER_STATUS_OPTIONS = [
-  { value: '', label: 'All statuses' },
-  { value: 'true', label: 'Active' },
-  { value: 'false', label: 'Disabled' },
-];
-
 export function UsersPage() {
-  const {
-    page,
-    search,
-    searchDraft,
-    filters,
-    hasActiveFilters,
-    setSearchDraft,
-    setPage,
-    setFilter,
-    applySearch,
-    clearAll,
-  } = useAdminQueryState({ role: '', isActive: '' });
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300).trim();
+  const [queryState, setQueryState] = useState({ page: 1, search: '' });
+
+  useEffect(() => {
+    setQueryState((prev) =>
+      prev.search === debouncedSearch ? prev : { page: 1, search: debouncedSearch }
+    );
+  }, [debouncedSearch]);
+
   const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminUsersQuery({
-    page,
-    limit: 20,
-    ...(filters.role ? { role: filters.role } : {}),
-    ...(filters.isActive ? { isActive: filters.isActive } : {}),
-    ...(search ? { search } : {}),
+    page: queryState.page,
+    limit: 50,
+    ...(queryState.search ? { search: queryState.search } : {}),
   });
   const [setActive] = useSetUserActiveMutation();
   const [setRole] = useSetUserRoleMutation();
   const rows = data?.items || [];
   const meta = data?.meta;
   const toast = useToast();
+
+  const clearSearch = () => {
+    setSearch('');
+    setQueryState({ page: 1, search: '' });
+  };
+
   const handleRoleChange = async (id, role) => {
     try {
       await setRole({ id, role }).unwrap();
@@ -848,30 +703,28 @@ export function UsersPage() {
   };
   return (
     <Page name="Users">
-      <AdminFilterBar
-        searchValue={searchDraft}
-        onSearchChange={setSearchDraft}
-        onSearchSubmit={applySearch}
-        searchPlaceholder="Search by name, email or phone"
-        searchAriaLabel="Search users"
-        hasActiveFilters={hasActiveFilters}
-        onClearFilters={clearAll}
-      >
-        <Select
-          aria-label="Filter users by role"
-          containerClassName="w-full sm:w-40"
-          value={filters.role}
-          options={USER_ROLE_OPTIONS}
-          onChange={(event) => setFilter('role', event.target.value)}
-        />
-        <Select
-          aria-label="Filter users by account status"
-          containerClassName="w-full sm:w-44"
-          value={filters.isActive}
-          options={USER_STATUS_OPTIONS}
-          onChange={(event) => setFilter('isActive', event.target.value)}
-        />
-      </AdminFilterBar>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="w-full max-w-md">
+          <Input
+            value={search}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setSearch(nextValue);
+              if (!nextValue.trim() && queryState.search) {
+                setQueryState({ page: 1, search: '' });
+              }
+            }}
+            leftIcon={<FiSearch />}
+            placeholder="Search by name, email or phone"
+            aria-label="Search users"
+          />
+        </div>
+        {(search || queryState.search) && (
+          <Button type="button" variant="ghost" onClick={clearSearch}>
+            Clear
+          </Button>
+        )}
+      </div>
       {isLoading ? <Loading /> : isError ? (
         <EmptyState
           title="Users could not be loaded"
@@ -881,8 +734,8 @@ export function UsersPage() {
       ) : rows.length === 0 ? (
         <EmptyState
           title="No users found"
-          description={hasActiveFilters ? 'Try clearing or adjusting your search and filters.' : 'Nothing to show yet.'}
-          action={hasActiveFilters ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : undefined}
+          description={queryState.search ? `No users match “${queryState.search}”.` : 'Nothing to show yet.'}
+          action={queryState.search ? <Button variant="secondary" onClick={clearSearch}>Clear search</Button> : undefined}
         />
       ) : (
         <>
@@ -912,7 +765,7 @@ export function UsersPage() {
               </tbody>
             </table>
           </div>
-          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={setPage} />}
+          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={(nextPage) => setQueryState((prev) => ({ ...prev, page: nextPage }))} />}
         </>
       )}
     </Page>

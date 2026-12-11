@@ -2,7 +2,6 @@ import { frameLensSchema } from './frameLenses.validator.js';
 import { z } from 'zod';
 import {
   ORDER_STATUS,
-  PAYMENT_STATUS,
   RETURN_STATUS,
   REVIEW_STATUS,
   COUPON_TYPE,
@@ -18,12 +17,6 @@ const optionalEmpty = (schema) =>
     schema.optional()
   );
 
-const optionalDate = optionalEmpty(
-  z.string().trim().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date')
-);
-
-const optionalBoolStr = optionalEmpty(z.enum(['true', 'false']));
-
 const baseAdminListQuery = {
   page: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().positive().max(100).optional(),
@@ -34,9 +27,6 @@ export const listAdminOrdersSchema = {
   query: z.object({
     ...baseAdminListQuery,
     status: optionalEmpty(z.enum(Object.values(ORDER_STATUS))),
-    paymentStatus: optionalEmpty(z.enum(Object.values(PAYMENT_STATUS))),
-    from: optionalDate,
-    to: optionalDate,
   }),
 };
 
@@ -44,8 +34,6 @@ export const listAdminReturnsSchema = {
   query: z.object({
     ...baseAdminListQuery,
     status: optionalEmpty(z.enum(Object.values(RETURN_STATUS))),
-    from: optionalDate,
-    to: optionalDate,
   }),
 };
 
@@ -53,14 +41,6 @@ export const listAdminUsersSchema = {
   query: z.object({
     ...baseAdminListQuery,
     role: optionalEmpty(z.enum(Object.values(ROLES))),
-    isActive: optionalBoolStr,
-  }),
-};
-
-export const listAdminBrandsSchema = {
-  query: z.object({
-    ...baseAdminListQuery,
-    isActive: optionalBoolStr,
   }),
 };
 

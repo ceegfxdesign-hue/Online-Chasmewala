@@ -9,7 +9,6 @@ import {
   listAdminOrdersSchema,
   listAdminReturnsSchema,
   listAdminUsersSchema,
-  listAdminBrandsSchema,
   updateOrderStatusSchema,
   updateReturnStatusSchema,
   moderateReviewSchema,
@@ -39,7 +38,6 @@ router.get('/reports/sales', adminController.salesReport);
 // Inventory
 router.get('/inventory/low-stock', adminController.lowStock);
 router.get('/products', validate(listAdminProductsSchema), adminController.adminProducts);
-router.get('/brands', validate(listAdminBrandsSchema), adminController.brands);
 
 // Orders
 router.get('/orders', validate(listAdminOrdersSchema), adminController.orders);

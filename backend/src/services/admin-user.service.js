@@ -13,8 +13,6 @@ export const adminUserService = {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
     if (query.role) filter.role = query.role;
-    if (query.isActive === 'true') filter.isActive = true;
-    else if (query.isActive === 'false') filter.isActive = false;
     const rx = buildSearchRegex(query.search);
     if (rx) {
       filter.$or = [{ name: rx }, { email: rx }, { phone: rx }];

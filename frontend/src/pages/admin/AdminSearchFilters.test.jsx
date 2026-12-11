@@ -12,7 +12,6 @@ import { DEFAULT_FRAME_LENSES } from '@/lib/frameLenses';
 const mocks = vi.hoisted(() => ({
   ordersCalls: [],
   productsCalls: [],
-  brandsCalls: [],
   usersCalls: [],
   returnsCalls: [],
   updateReturn: vi.fn(),
@@ -21,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   productsResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
   productsError: null,
   productsRefetch: vi.fn(),
-  brandsResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
+  brandsData: [],
   usersResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
   returnsResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
 }));
@@ -34,25 +33,20 @@ vi.mock('@/features/admin/adminApi', () => ({
   useUpdateAdminOrderMutation: () => [vi.fn(), { isLoading: false }],
   useGetAdminReturnsQuery: (params) => {
     mocks.returnsCalls.push(params);
-    return { data: mocks.returnsResponse, isLoading: false, isFetching: false };
+    return { data: mocks.returnsResponse, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() };
   },
   useUpdateAdminReturnMutation: () => [mocks.updateReturn],
   useGetAdminUsersQuery: (params) => {
     mocks.usersCalls.push(params);
-    return { data: mocks.usersResponse, isLoading: false, isFetching: false };
+    return { data: mocks.usersResponse, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() };
   },
   useSetUserActiveMutation: () => [vi.fn()],
   useSetUserRoleMutation: () => [vi.fn()],
-  useGetAdminBrandsQuery: (params) => {
-    mocks.brandsCalls.push(params);
-    return { data: mocks.brandsResponse, isLoading: false, isFetching: false };
-  },
   useCreateBrandMutation: () => [vi.fn()],
   useUpdateBrandMutation: () => [vi.fn()],
   useDeleteBrandMutation: () => [vi.fn()],
   useGetSettingsQuery: () => ({ data: mocks.settingsData, isLoading: false, isError: false }),
   useUpdateSettingsMutation: () => [vi.fn(), { isLoading: false }],
-  // Unused hooks referenced by other exports in AdminPages.jsx
   useGetDashboardQuery: () => ({ data: {}, isLoading: false }),
   useGetRevenueQuery: () => ({ data: [] }),
   useGetCategorySplitQuery: () => ({ data: [] }),
@@ -91,12 +85,15 @@ vi.mock('@/features/products/productApi', () => ({
       { _id: 'cat-eye', name: 'Eyeglasses', slug: 'eyeglasses' },
       { _id: 'cat-cl', name: 'Contact Lenses', slug: 'contact-lenses' },
     ],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
   }),
   useGetBrandsQuery: () => ({
-    data: [
-      { _id: 'brand-ray', name: 'Ray-Ban' },
-      { _id: 'brand-oak', name: 'Oakley' },
-    ],
+    data: mocks.brandsData,
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
   }),
   useCreateProductMutation: () => [vi.fn()],
   useUpdateProductMutation: () => [vi.fn()],
@@ -123,27 +120,23 @@ function renderWithHelmet(ui) {
   return render(<HelmetProvider>{ui}</HelmetProvider>);
 }
 
-describe('Admin panel search and filtering across all 7 pages', () => {
+describe('Admin panel search and Returns status filter', () => {
   beforeEach(() => {
     mocks.ordersCalls.length = 0;
     mocks.productsCalls.length = 0;
-    mocks.brandsCalls.length = 0;
     mocks.usersCalls.length = 0;
     mocks.returnsCalls.length = 0;
     mocks.productsError = null;
     mocks.productsRefetch.mockReset();
     mocks.updateReturn.mockReset();
     mocks.settingsData = { frameLensConfiguration: structuredClone(DEFAULT_FRAME_LENSES) };
-    mocks.brandsResponse = {
-      items: [
-        { _id: 'brand-ray', name: 'Ray-Ban', slug: 'ray-ban', order: 1, isActive: true },
-        { _id: 'brand-dormant', name: 'Dormant Optics', slug: 'dormant-optics', order: 2, isActive: false },
-      ],
-      meta: { page: 1, total: 2, totalPages: 1 },
-    };
+    mocks.brandsData = [
+      { _id: 'brand-ray', name: 'Ray-Ban', slug: 'ray-ban', order: 1, isActive: true },
+      { _id: 'brand-oak', name: 'Oakley', slug: 'oakley', order: 2, isActive: true },
+    ];
   });
 
-  it('supports search, status, payment status, date range, clear filters, and pagination on Orders', async () => {
+  it('retains Orders search bar, order status filter, clear filters, and pagination', async () => {
     const user = userEvent.setup();
     mocks.ordersResponse = {
       items: [
@@ -163,65 +156,67 @@ describe('Admin panel search and filtering across all 7 pages', () => {
     };
 
     renderWithHelmet(<AdminOrdersPage />);
-    await user.type(screen.getByLabelText(/Search orders/i), 'aarav');
+    await user.type(screen.getByLabelText(/Search by order ID/i), 'aarav');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
     await user.selectOptions(screen.getByLabelText('Filter orders by status'), 'confirmed');
-    await user.selectOptions(screen.getByLabelText('Filter orders by payment status'), 'paid');
-    await user.type(screen.getByLabelText('From date'), '2026-10-01');
-    await user.type(screen.getByLabelText('To date'), '2026-10-31');
 
-    await waitFor(() =>
-      expect(mocks.ordersCalls.at(-1)).toMatchObject({
-        page: 1,
-        search: 'aarav',
-        status: 'confirmed',
-        paymentStatus: 'paid',
-        from: '2026-10-01',
-        to: '2026-10-31',
-      })
-    );
+    expect(mocks.ordersCalls.at(-1)).toMatchObject({
+      page: 1,
+      search: 'aarav',
+      status: 'confirmed',
+    });
 
-    // Pagination triggers page 2
     await user.click(screen.getByRole('button', { name: '2' }));
-    await waitFor(() => expect(mocks.ordersCalls.at(-1).page).toBe(2));
+    expect(mocks.ordersCalls.at(-1).page).toBe(2);
 
-    // Clear filters resets everything and page back to 1
     await user.click(screen.getByRole('button', { name: /Clear filters/i }));
-    await waitFor(() =>
-      expect(mocks.ordersCalls.at(-1)).toEqual({ page: 1, limit: 20 })
-    );
+    expect(mocks.ordersCalls.at(-1)).toEqual({ page: 1, limit: 20 });
   });
 
-  it('supports search, category, brand, stock, published filters, empty state, and pagination on Products', async () => {
+  it('keeps Products search bar visible, loads all products by default, and distinguishes errors vs empty search', async () => {
     const user = userEvent.setup();
     mocks.productsResponse = {
-      items: [],
-      meta: { page: 1, total: 0, totalPages: 1 },
+      items: [
+        {
+          _id: 'p-1',
+          name: 'Aura Rectangle',
+          sku: 'OC1000',
+          price: 1799,
+          stock: 10,
+          isActive: true,
+          variants: [],
+        },
+      ],
+      meta: { page: 1, total: 1, totalPages: 1 },
     };
 
-    renderWithHelmet(<AdminProductsPage />);
-    await user.type(screen.getByLabelText('Search products'), 'Ray-Ban');
-    await user.selectOptions(screen.getByLabelText('Filter products by category'), 'cat-eye');
-    await user.selectOptions(screen.getByLabelText('Filter products by brand'), 'brand-ray');
-    await user.selectOptions(screen.getByLabelText('Filter products by stock availability'), 'low_stock');
-    await user.selectOptions(screen.getByLabelText('Filter products by published status'), 'true');
+    const view = renderWithHelmet(<AdminProductsPage />);
+    expect(screen.getByText('Aura Rectangle')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search products')).toBeInTheDocument();
 
+    // Type a search query that yields empty results: search bar remains visible!
+    mocks.productsResponse = { items: [], meta: { page: 1, total: 0, totalPages: 1 } };
+    await user.type(screen.getByLabelText('Search products'), 'Nonexistent');
     await waitFor(() =>
-      expect(mocks.productsCalls.at(-1)).toMatchObject({
-        page: 1,
-        search: 'Ray-Ban',
-        category: 'cat-eye',
-        brand: 'brand-ray',
-        stockStatus: 'low_stock',
-        isActive: 'true',
-      })
+      expect(mocks.productsCalls.at(-1)).toMatchObject({ page: 1, limit: 50, search: 'Nonexistent' })
     );
+    expect(screen.getByLabelText('Search products')).toBeInTheDocument();
+    expect(screen.getByText('No matching products')).toBeInTheDocument();
 
-    expect(screen.getByText('No products found')).toBeInTheDocument();
-    await user.click(screen.getAllByRole('button', { name: /Clear filters/i })[0]);
-    await waitFor(() => expect(mocks.productsCalls.at(-1)).toEqual({ page: 1, limit: 20 }));
+    // Clearing search restores default list
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(mocks.productsCalls.at(-1)).toEqual({ page: 1, limit: 50 }));
+
+    // API error shows error UI with retry, not "No products found"
+    mocks.productsError = { message: 'Request timed out' };
+    view.rerender(<HelmetProvider><AdminProductsPage /></HelmetProvider>);
+    expect(screen.getByText('Products could not be loaded')).toBeInTheDocument();
+    expect(screen.queryByText('No products found')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(mocks.productsRefetch).toHaveBeenCalledOnce();
   });
 
-  it('supports kind pills, search, brand, stock, published filters, and pagination on Contact Lenses', async () => {
+  it('retains Contact Lenses kind pills and search bar even when no matches are found', async () => {
     const user = userEvent.setup();
     mocks.productsResponse = {
       items: [
@@ -232,95 +227,68 @@ describe('Admin panel search and filtering across all 7 pages', () => {
           price: 999,
           stock: 10,
           isActive: true,
+          category: { _id: 'cat-cl', slug: 'contact-lenses', name: 'Contact Lenses' },
           brand: { name: 'Ray-Ban' },
           contactLens: { kind: 'clear', lensesPerBox: 30 },
         },
       ],
-      meta: { page: 1, total: 30, totalPages: 2 },
+      meta: { page: 1, total: 1, totalPages: 1 },
     };
 
     renderWithHelmet(<AdminContactLensesPage />);
-    await user.click(screen.getByRole('button', { name: 'Colour contacts' }));
-    await user.type(screen.getByLabelText('Search contact lens products'), 'Aqua');
-    await user.selectOptions(screen.getByLabelText('Filter contact lenses by brand'), 'brand-ray');
-    await user.selectOptions(screen.getByLabelText('Filter contact lenses by stock availability'), 'in_stock');
-    await user.selectOptions(screen.getByLabelText('Filter contact lenses by published status'), 'true');
+    expect(screen.getByText('Aqua Clear')).toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(mocks.productsCalls.at(-1)).toMatchObject({
-        page: 1,
-        category: 'cat-cl',
-        contactLensKind: 'color',
-        search: 'Aqua',
-        brand: 'brand-ray',
-        stockStatus: 'in_stock',
-        isActive: 'true',
-      })
-    );
+    await user.type(screen.getByLabelText('Search contact lens products'), 'Nonexistent');
+    expect(screen.getByText('No matching contact-lens products')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search contact lens products')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All contact products' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Clear filters/i }));
-    await waitFor(() =>
-      expect(mocks.productsCalls.at(-1)).toEqual({
-        page: 1,
-        limit: 20,
-        category: 'cat-cl',
-      })
-    );
+    expect(screen.getByText('Aqua Clear')).toBeInTheDocument();
   });
 
-  it('supports search by name/ribbon/category and filters by status, category, and product type on Lens Packages', async () => {
+  it('adds search bar to Lens Packages across name, ribbon, and category while keeping search visible on empty results', async () => {
     const user = userEvent.setup();
-    mocks.settingsData.frameLensConfiguration.packages[1].isActive = false;
-    mocks.settingsData.frameLensConfiguration.packages[2].enabledProductTypes = ['sunglasses'];
-
     renderWithHelmet(<AdminLensPackagesPage />);
     const table = screen.getByRole('table');
     expect(within(table).getByText('Anti-Glare Premium')).toBeInTheDocument();
 
-    // Filter by Inactive status
-    await user.selectOptions(screen.getByLabelText('Filter lens packages by status'), 'inactive');
-    expect(within(table).getByText('BLU Screen Protection')).toBeInTheDocument();
-    expect(within(table).queryByText('Anti-Glare Premium')).not.toBeInTheDocument();
-
-    // Clear and search by ribbon text
-    await user.click(screen.getByRole('button', { name: /Clear filters/i }));
     await user.type(screen.getByLabelText('Search lens packages'), 'Free Lenses');
     expect(within(table).getByText('Anti-Glare Premium')).toBeInTheDocument();
     expect(within(table).queryByText('BLU Thin')).not.toBeInTheDocument();
 
-    // Clear and filter by category + enabled product type
-    await user.click(screen.getByRole('button', { name: /Clear filters/i }));
-    await user.selectOptions(screen.getByLabelText('Filter lens packages by category'), 'high-power');
-    await user.selectOptions(
-      screen.getByLabelText('Filter lens packages by enabled product type'),
-      'sunglasses'
-    );
-    expect(within(table).getByText('BLU Thin')).toBeInTheDocument();
-    expect(within(table).queryByText('Ultra Thin')).not.toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Search lens packages'));
+    await user.type(screen.getByLabelText('Search lens packages'), 'Work Friendly');
+    expect(within(table).getByText('BLU Screen Protection')).toBeInTheDocument();
 
-    // Search yielding empty state
-    await user.type(screen.getByLabelText('Search lens packages'), 'NonexistentPackage');
+    await user.clear(screen.getByLabelText('Search lens packages'));
+    await user.type(screen.getByLabelText('Search lens packages'), 'NoSuchPackage');
     expect(screen.getByText('No matching lens packages')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search lens packages')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(within(screen.getByRole('table')).getByText('Anti-Glare Premium')).toBeInTheDocument();
   });
 
-  it('supports search and active/inactive filter on Brands', async () => {
+  it('retains Brands search bar and keeps it visible when search yields no matches', async () => {
     const user = userEvent.setup();
     renderWithHelmet(<BrandsPage />);
-    expect(screen.getByText('Dormant Optics')).toBeInTheDocument();
+    expect(screen.getByText('Ray-Ban')).toBeInTheDocument();
+    expect(screen.getByText('Oakley')).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('Search brands'), 'Dormant');
-    await user.selectOptions(screen.getByLabelText('Filter brands by status'), 'false');
+    await user.type(screen.getByLabelText('Search brands'), 'Ray');
+    expect(screen.getByText('Ray-Ban')).toBeInTheDocument();
+    expect(screen.queryByText('Oakley')).not.toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(mocks.brandsCalls.at(-1)).toMatchObject({
-        page: 1,
-        search: 'Dormant',
-        isActive: 'false',
-      })
-    );
+    await user.type(screen.getByLabelText('Search brands'), 'UnknownBrand');
+    expect(screen.getByText('No matching results')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search brands')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByText('Oakley')).toBeInTheDocument();
   });
 
-  it('supports search, role filter, and account status filter on Users', async () => {
+  it('searches Users across name, email, and phone via backend query and restores list on clear', async () => {
     const user = userEvent.setup();
     mocks.usersResponse = {
       items: [
@@ -330,7 +298,7 @@ describe('Admin panel search and filtering across all 7 pages', () => {
           email: 'priya@example.com',
           phone: '9123456789',
           role: 'user',
-          isActive: false,
+          isActive: true,
           createdAt: '2026-10-01T10:00:00.000Z',
         },
       ],
@@ -338,23 +306,16 @@ describe('Admin panel search and filtering across all 7 pages', () => {
     };
 
     renderWithHelmet(<UsersPage />);
-    expect(screen.getByText('9123456789')).toBeInTheDocument();
+    expect(screen.getByText('Priya Sharma')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Search users'), '912345');
-    await user.selectOptions(screen.getByLabelText('Filter users by role'), 'user');
-    await user.selectOptions(screen.getByLabelText('Filter users by account status'), 'false');
+    await waitFor(() => expect(mocks.usersCalls.at(-1)).toMatchObject({ page: 1, limit: 50, search: '912345' }));
 
-    await waitFor(() =>
-      expect(mocks.usersCalls.at(-1)).toMatchObject({
-        page: 1,
-        search: '912345',
-        role: 'user',
-        isActive: 'false',
-      })
-    );
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(mocks.usersCalls.at(-1)).toEqual({ page: 1, limit: 50 }));
   });
 
-  it('supports all 7 return status dropdown options, search, date range, and clear filters on Returns without modifying return status', async () => {
+  it('supports search and all 7 Returns status dropdown options without modifying return status', async () => {
     const user = userEvent.setup();
     mocks.returnsResponse = {
       items: [
@@ -369,7 +330,7 @@ describe('Admin panel search and filtering across all 7 pages', () => {
           items: [{ name: 'Aviator Classic', reason: 'Wrong size' }],
         },
       ],
-      meta: { page: 1, total: 22, totalPages: 2 },
+      meta: { page: 1, total: 35, totalPages: 2 },
     };
 
     renderWithHelmet(<ReturnsPage />);
@@ -389,50 +350,30 @@ describe('Admin panel search and filtering across all 7 pages', () => {
     ]);
     expect(statusFilter).toHaveValue('');
 
-    // Selecting every return status filters query without mutating any return status
     for (const opt of options.slice(1)) {
       await user.selectOptions(statusFilter, opt.value);
-      await waitFor(() => expect(mocks.returnsCalls.at(-1).status).toBe(opt.value));
+      expect(mocks.returnsCalls.at(-1).status).toBe(opt.value);
     }
     expect(mocks.updateReturn).not.toHaveBeenCalled();
 
-    // Selecting All Statuses clears status filter
     await user.selectOptions(statusFilter, '');
-    await waitFor(() => expect(mocks.returnsCalls.at(-1).status).toBeUndefined());
+    expect(mocks.returnsCalls.at(-1).status).toBeUndefined();
 
-    // Combined search + status + date range
     await user.type(screen.getByLabelText('Search returns'), 'RET-ABC');
     await user.selectOptions(statusFilter, 'picked_up');
-    await user.type(screen.getByLabelText('From date'), '2026-11-01');
-    await user.type(screen.getByLabelText('To date'), '2026-11-10');
-
     await waitFor(() =>
       expect(mocks.returnsCalls.at(-1)).toMatchObject({
         page: 1,
+        limit: 30,
         search: 'RET-ABC',
         status: 'picked_up',
-        from: '2026-11-01',
-        to: '2026-11-10',
       })
     );
 
     await user.click(screen.getByRole('button', { name: '2' }));
-    await waitFor(() => expect(mocks.returnsCalls.at(-1).page).toBe(2));
+    expect(mocks.returnsCalls.at(-1).page).toBe(2);
 
-    await user.click(screen.getByRole('button', { name: /Clear filters/i }));
-    await waitFor(() => expect(mocks.returnsCalls.at(-1)).toEqual({ page: 1, limit: 20 }));
-  });
-
-  it('shows an error state with retry instead of "No products found" when loading products fails', async () => {
-    const user = userEvent.setup();
-    mocks.productsError = { message: 'Request timed out' };
-
-    renderWithHelmet(<AdminProductsPage />);
-    expect(screen.getByText('Products could not be loaded')).toBeInTheDocument();
-    expect(screen.getByText('Request timed out')).toBeInTheDocument();
-    expect(screen.queryByText('No products found')).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(mocks.productsRefetch).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(mocks.returnsCalls.at(-1)).toEqual({ page: 1, limit: 30 }));
   });
 });

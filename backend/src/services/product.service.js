@@ -393,33 +393,7 @@ export const productService = {
   async adminList(query = {}) {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
-
-    const [categoryIds, brandIds] = await Promise.all([
-      query.category ? resolveRefs(categoryRepository, query.category) : Promise.resolve(null),
-      query.brand ? resolveRefs(brandRepository, query.brand) : Promise.resolve(null),
-    ]);
-    if (categoryIds !== null) {
-      if (!categoryIds.length) return { data: [], meta: buildMeta({ page, limit, total: 0 }) };
-      filter.category = { $in: categoryIds };
-    }
-    if (brandIds !== null) {
-      if (!brandIds.length) return { data: [], meta: buildMeta({ page, limit, total: 0 }) };
-      filter.brand = { $in: brandIds };
-    }
-
-    if (query.contactLensKind) filter['contactLens.kind'] = query.contactLensKind;
-    if (query.isActive === 'true') filter.isActive = true;
-    else if (query.isActive === 'false') filter.isActive = false;
-
-    if (query.stockStatus === 'in_stock') {
-      filter.stock = { $gt: 0 };
-    } else if (query.stockStatus === 'out_of_stock') {
-      filter.stock = { $lte: 0 };
-    } else if (query.stockStatus === 'low_stock') {
-      filter.$expr = { $and: [{ $gt: ['$stock', 0] }, { $lte: ['$stock', '$lowStockThreshold'] }] };
-    } else if (query.lowStock === 'true') {
-      filter.$expr = { $lte: ['$stock', '$lowStockThreshold'] };
-    }
+    if (query.lowStock === 'true') filter.$expr = { $lte: ['$stock', '$lowStockThreshold'] };
 
     const rx = buildSearchRegex(query.search);
     if (rx) {

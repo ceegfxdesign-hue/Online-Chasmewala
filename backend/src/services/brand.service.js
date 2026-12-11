@@ -1,28 +1,11 @@
 import { brandRepository, productRepository } from '../repositories/index.js';
 import { ApiError } from '../utils/ApiError.js';
-import { getPagination, buildMeta } from '../utils/pagination.js';
-import { buildSearchRegex } from '../utils/adminQuery.js';
 
 export const brandService = {
   async list({ includeInactive = false, featured } = {}) {
     const filter = includeInactive ? {} : { isActive: true };
     if (featured) filter.isFeatured = true;
     return brandRepository.find(filter, { sort: { order: 1, name: 1 }, lean: true });
-  },
-
-  async adminList(query = {}) {
-    const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
-    const filter = {};
-    const rx = buildSearchRegex(query.search);
-    if (rx) filter.name = rx;
-    if (query.isActive === 'true') filter.isActive = true;
-    else if (query.isActive === 'false') filter.isActive = false;
-    const { data, total } = await brandRepository.paginate(filter, {
-      sort: { order: 1, name: 1 },
-      skip,
-      limit,
-    });
-    return { data, meta: buildMeta({ page, limit, total }) };
   },
 
   async getBySlug(slug) {

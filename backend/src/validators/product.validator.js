@@ -64,12 +64,7 @@ export const listAdminProductsSchema = {
     page: z.coerce.number().int().positive().optional(),
     limit: z.coerce.number().int().positive().max(100).optional(),
     search: optionalEmpty(z.string().trim().max(100)),
-    category: optionalEmpty(z.string().trim().max(100)),
-    brand: optionalEmpty(z.string().trim().max(100)),
-    stockStatus: optionalEmpty(z.enum(['in_stock', 'low_stock', 'out_of_stock'])),
     lowStock: optionalEmpty(z.enum(['true', 'false'])),
-    isActive: optionalEmpty(z.enum(['true', 'false'])),
-    contactLensKind: optionalEmpty(z.enum(['clear', 'color', 'solution', 'accessory'])),
   }),
 };
 

@@ -16,7 +16,7 @@ import { couponService } from './coupon.service.js';
 import { paymentProvider } from './providers/paymentProvider.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
-import { buildSearchRegex, buildDateRangeFilter } from '../utils/adminQuery.js';
+import { buildSearchRegex } from '../utils/adminQuery.js';
 import { ORDER_STATUS, PAYMENT_STATUS, ORDER_STATUS_FLOW } from '../constants/index.js';
 import { eventBus, EVENTS } from '../events/eventBus.js';
 
@@ -251,9 +251,6 @@ export const orderService = {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
     if (query.status) filter.status = query.status;
-    if (query.paymentStatus) filter['payment.status'] = query.paymentStatus;
-    const createdAt = buildDateRangeFilter(query.from, query.to);
-    if (createdAt) filter.createdAt = createdAt;
     const rx = buildSearchRegex(query.search);
     if (rx) {
       const matchingUsers = await userRepository.find(
