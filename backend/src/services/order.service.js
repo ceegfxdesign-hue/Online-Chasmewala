@@ -3,17 +3,20 @@
  * processes (mock) payment, decrements inventory via the event bus, and exposes
  * order retrieval + admin management.
  */
+import mongoose from 'mongoose';
 import {
   orderRepository,
   cartRepository,
   productRepository,
   settingsRepository,
+  userRepository,
 } from '../repositories/index.js';
 import { cartService } from './cart.service.js';
 import { couponService } from './coupon.service.js';
 import { paymentProvider } from './providers/paymentProvider.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
+import { buildSearchRegex, buildDateRangeFilter } from '../utils/adminQuery.js';
 import { ORDER_STATUS, PAYMENT_STATUS, ORDER_STATUS_FLOW } from '../constants/index.js';
 import { eventBus, EVENTS } from '../events/eventBus.js';
 
@@ -248,12 +251,34 @@ export const orderService = {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
     if (query.status) filter.status = query.status;
-    if (query.search) filter.orderNumber = new RegExp(query.search, 'i');
+    if (query.paymentStatus) filter['payment.status'] = query.paymentStatus;
+    const createdAt = buildDateRangeFilter(query.from, query.to);
+    if (createdAt) filter.createdAt = createdAt;
+    const rx = buildSearchRegex(query.search);
+    if (rx) {
+      const matchingUsers = await userRepository.find(
+        { $or: [{ name: rx }, { email: rx }, { phone: rx }] },
+        { select: '_id', lean: true }
+      );
+      const orClauses = [
+        { orderNumber: rx },
+        { 'shippingAddress.fullName': rx },
+        { 'shippingAddress.phone': rx },
+      ];
+      const trimmedSearch = query.search.trim();
+      if (mongoose.isValidObjectId(trimmedSearch)) {
+        orClauses.push({ _id: trimmedSearch });
+      }
+      if (matchingUsers.length) {
+        orClauses.push({ user: { $in: matchingUsers.map((u) => u._id) } });
+      }
+      filter.$or = orClauses;
+    }
     const { data, total } = await orderRepository.paginate(filter, {
       sort: { createdAt: -1 },
       skip,
       limit,
-      populate: { path: 'user', select: 'name email' },
+      populate: { path: 'user', select: 'name email phone' },
     });
     return { data, meta: buildMeta({ page, limit, total }) };
   },

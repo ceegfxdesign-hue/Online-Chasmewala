@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { FiAlertTriangle, FiCheck, FiEdit2, FiPlus, FiSearch, FiTrash2 } from 'react-icons/fi';
-import { Button, Card, CardBody, EmptyState, Input, Modal, Select, Skeleton, Textarea } from '@/components/ui';
+import { Button, Card, CardBody, EmptyState, Input, Modal, Pagination, Select, Skeleton, Textarea } from '@/components/ui';
+import { AdminFilterBar } from '@/components/admin/AdminFilterBar';
+import { useAdminQueryState } from '@/hooks/useAdminQueryState';
 import { useToast } from '@/contexts/ToastContext';
 import { formatDate, formatPrice, extractErrorMessage } from '@/lib/format';
 import { useCreateProductMutation, useDeleteProductMutation, useGetAdminProductsQuery, useUpdateProductMutation } from '@/features/products/productApi';
@@ -10,7 +12,7 @@ import { useGetBrandsQuery, useGetCategoriesQuery } from '@/features/products/pr
 import AdminOrdersPage from '@/pages/admin/AdminOrdersPage';
 import {
   useCreateAdminBannerMutation, useCreateAdminCouponMutation, useCreateBrandMutation, useCreateCategoryMutation, useDeleteAdminBannerMutation,
-  useDeleteAdminCouponMutation, useDeleteBrandMutation, useDeleteCategoryMutation, useGetAdminBannersQuery, useGetAdminCouponsQuery,
+  useDeleteAdminCouponMutation, useDeleteBrandMutation, useDeleteCategoryMutation, useGetAdminBannersQuery, useGetAdminBrandsQuery, useGetAdminCouponsQuery,
   useGetAdminReturnsQuery, useGetAdminReviewsQuery, useGetAdminUsersQuery, useGetCategorySplitQuery, useGetDashboardQuery,
   useGetLowStockQuery, useGetOrderStatusQuery, useGetRevenueQuery, useGetSalesReportQuery, useGetSettingsQuery, useModerateReviewMutation,
   useSetUserActiveMutation, useSetUserRoleMutation, useUpdateAdminBannerMutation, useUpdateAdminCouponMutation,
@@ -142,7 +144,147 @@ function CatalogPage({ kind }) {
     </Page>
   );
 }
-export const CategoriesPage = () => <CatalogPage kind="Category" />; export const BrandsPage = () => <CatalogPage kind="Brand" />;
+export const CategoriesPage = () => <CatalogPage kind="Category" />;
+
+const BRAND_STATUS_OPTIONS = [
+  { value: '', label: 'All statuses' },
+  { value: 'true', label: 'Active' },
+  { value: 'false', label: 'Inactive' },
+];
+
+export function BrandsPage() {
+  const {
+    page,
+    search,
+    searchDraft,
+    filters,
+    hasActiveFilters,
+    setSearchDraft,
+    setPage,
+    setFilter,
+    applySearch,
+    clearAll,
+  } = useAdminQueryState({ isActive: '' });
+  const { data, isLoading, isFetching } = useGetAdminBrandsQuery({
+    page,
+    limit: 20,
+    ...(search ? { search } : {}),
+    ...(filters.isActive ? { isActive: filters.isActive } : {}),
+  });
+  const [createBrand] = useCreateBrandMutation();
+  const [updateBrand] = useUpdateBrandMutation();
+  const [deleteBrand] = useDeleteBrandMutation();
+  const [editing, setEditing] = useState(null);
+  const toast = useToast();
+  const rows = data?.items || [];
+  const meta = data?.meta;
+
+  const submit = async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body = Object.fromEntries(form);
+    body.name = (body.name || '').trim();
+    if (!body.name) {
+      toast.error('Brand name is required');
+      return;
+    }
+    body.order = Number(body.order || 0);
+    body.isActive = form.get('isActive') === 'on';
+    body.isFeatured = form.get('isFeatured') === 'on';
+    if (body.description) body.description = body.description.trim();
+    if (body.logo) body.logo = body.logo.trim();
+    try {
+      if (editing?._id) await updateBrand({ id: editing._id, ...body }).unwrap();
+      else await createBrand(body).unwrap();
+      toast.success('Brand saved');
+      setEditing(null);
+    } catch (e) {
+      toast.error(extractErrorMessage(e, 'Unable to save Brand'));
+    }
+  };
+
+  const handleRemove = async (item) => {
+    if (!window.confirm(`Delete brand "${item.name}"? This cannot be undone.`)) return;
+    try {
+      await deleteBrand(item._id).unwrap();
+      toast.success('Brand deleted');
+    } catch (err) {
+      toast.error(extractErrorMessage(err, 'Unable to delete Brand'));
+    }
+  };
+
+  return (
+    <Page name="Brands" action={<Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add Brand</Button>}>
+      <AdminFilterBar
+        searchValue={searchDraft}
+        onSearchChange={setSearchDraft}
+        onSearchSubmit={applySearch}
+        searchPlaceholder="Search by brand name"
+        searchAriaLabel="Search brands"
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={clearAll}
+      >
+        <Select
+          aria-label="Filter brands by status"
+          containerClassName="w-full sm:w-44"
+          value={filters.isActive}
+          options={BRAND_STATUS_OPTIONS}
+          onChange={(event) => setFilter('isActive', event.target.value)}
+        />
+      </AdminFilterBar>
+      {isLoading ? (
+        <Loading />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title="No brands found"
+          description={hasActiveFilters ? 'Try clearing or adjusting your current search and filters.' : 'Nothing to show yet.'}
+          action={hasActiveFilters ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : undefined}
+        />
+      ) : (
+        <>
+          <div className="relative overflow-x-auto rounded-2xl bg-surface shadow-card">
+            {isFetching && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand-500" />}
+            <table className="w-full min-w-[650px] text-left text-sm">
+              <thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400">
+                <tr>
+                  {['Brand', 'Slug', 'Order', 'Status', 'Actions'].map((column) => (
+                    <th key={column} className="px-4 py-3 font-semibold">{column}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-100">
+                {rows.map((x) => (
+                  <tr key={x._id}>
+                    <td className="px-4 py-3 font-medium">{x.name}</td>
+                    <td className="px-4 py-3 text-navy-500">{x.slug}</td>
+                    <td className="px-4 py-3">{x.order}</td>
+                    <td className="px-4 py-3">{x.isActive ? 'Active' : 'Inactive'}</td>
+                    <td className="flex gap-2 px-4 py-3">
+                      <Button size="icon" variant="ghost" aria-label="Edit" onClick={() => setEditing(x)}><FiEdit2 /></Button>
+                      <Button size="icon" variant="ghost" aria-label="Delete" onClick={() => handleRemove(x)}><FiTrash2 /></Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={setPage} />}
+        </>
+      )}
+      <Modal open={editing !== null} onClose={() => setEditing(null)} title={`${editing?._id ? 'Edit' : 'Add'} Brand`}>
+        <form onSubmit={submit} className="space-y-4">
+          <Input name="name" label="Name" defaultValue={editing?.name} required />
+          <Input name="description" label="Description" defaultValue={editing?.description} />
+          <Input name="logo" label="Image URL" defaultValue={editing?.logo} />
+          <Input name="order" type="number" label="Display order" defaultValue={editing?.order || 0} />
+          <label className="flex gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={editing?.isActive !== false} /> Active</label>
+          <label className="flex gap-2 text-sm"><input name="isFeatured" type="checkbox" defaultChecked={editing?.isFeatured} /> Featured</label>
+          <Button type="submit" fullWidth>Save Brand</Button>
+        </form>
+      </Modal>
+    </Page>
+  );
+}
 
 export function ProductsPage() { const { data, isLoading } = useGetAdminProductsQuery({ page: 1, limit: 50 }); const { data: categories = [] } = useGetCategoriesQuery(); const { data: brands = [] } = useGetBrandsQuery(); const [create] = useCreateProductMutation(); const [update] = useUpdateProductMutation(); const [remove] = useDeleteProductMutation(); const [editing, setEditing] = useState(null); const toast = useToast(); const rows = data?.items || []; const submit = async (event) => { event.preventDefault(); const f = new FormData(event.currentTarget); const body = Object.fromEntries(f); ['price', 'mrp', 'stock', 'lowStockThreshold'].forEach((key) => { body[key] = Number(body[key] || 0); }); body.images = body.images.split('\n').map((image) => image.trim()).filter(Boolean); body.isActive = f.get('isActive') === 'on'; try { if (editing?._id) await update({ id: editing._id, ...body }).unwrap(); else await create(body).unwrap(); toast.success('Product saved'); setEditing(null); } catch (err) { toast.error(extractErrorMessage(err, 'Unable to save product')); } }; const handleRemove = async (p) => { if (!window.confirm(`Delete ${p.name}?`)) return; try { await remove(p._id).unwrap(); toast.success('Product deleted'); } catch (err) { toast.error(extractErrorMessage(err, 'Unable to delete product')); } }; return <Page name="Products" action={<Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add product</Button>}>{isLoading ? <Loading /> : <><Table columns={['Product', 'SKU', 'Price', 'Stock', 'Published', 'Actions']} rows={rows} render={(p) => <tr key={p._id}><td className="px-4 py-3 font-medium">{p.name}</td><td className="px-4 py-3 text-navy-500">{p.sku}</td><td className="px-4 py-3">{formatPrice(p.price)}</td><td className="px-4 py-3">{p.stock}</td><td className="px-4 py-3">{p.isActive ? 'Yes' : 'No'}</td><td className="flex gap-2 px-4 py-3"><Button size="icon" variant="ghost" aria-label="Edit" onClick={() => setEditing(p)}><FiEdit2 /></Button><Button size="sm" variant="danger" onClick={() => handleRemove(p)}>Delete</Button></td></tr>} empty="No products found." /><Modal open={editing !== null} onClose={() => setEditing(null)} title={`${editing?._id ? 'Edit' : 'Add'} product`} size="xl"><form onSubmit={submit} className="grid gap-4 md:grid-cols-2"><Input name="name" label="Name" defaultValue={editing?.name} required /><Input name="sku" label="SKU" defaultValue={editing?.sku} required /><Select name="category" label="Category" defaultValue={editing?.category?._id || editing?.category} options={categories.map((x) => ({ value: x._id, label: x.name }))} required /><Select name="brand" label="Brand" defaultValue={editing?.brand?._id || editing?.brand} options={brands.map((x) => ({ value: x._id, label: x.name }))} required /><Input name="price" type="number" label="Selling price" defaultValue={editing?.price} required /><Input name="mrp" type="number" label="MRP" defaultValue={editing?.mrp} required /><Input name="stock" type="number" label="Stock" defaultValue={editing?.stock || 0} /><Input name="lowStockThreshold" type="number" label="Low-stock threshold" defaultValue={editing?.lowStockThreshold || 5} /><div className="md:col-span-2"><Textarea name="description" label="Description" defaultValue={editing?.description} required /></div><div className="md:col-span-2"><Textarea name="images" label="Image URLs (one per line)" defaultValue={editing?.images?.join('\n')} required /></div><label className="flex gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={editing?.isActive !== false} /> Published</label><div className="md:col-span-2"><Button type="submit">Save product</Button></div></form></Modal></>}</Page>; }
 
@@ -499,10 +641,42 @@ export function ReviewsPage() {
   };
   return <Page name="Reviews">{isLoading ? <Loading /> : <Table columns={['Customer', 'Product', 'Rating', 'Review', 'Status']} rows={rows} render={(r) => <tr key={r._id}><td className="px-4 py-3">{r.user?.name || 'Customer'}</td><td className="px-4 py-3">{r.product?.name || 'Product'}</td><td className="px-4 py-3">{r.rating}/5</td><td className="max-w-xs px-4 py-3 text-navy-600">{r.comment}</td><td className="px-4 py-3"><StatusSelect value={r.status} options={['pending', 'approved', 'rejected']} onChange={(status) => handleModerate(r._id, status)} /></td></tr>} />}</Page>;
 }
+const RETURN_STATUS_FILTER_OPTIONS = [
+  { value: '', label: 'All Statuses' },
+  { value: 'requested', label: 'Requested' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'picked_up', label: 'Picked Up' },
+  { value: 'refunded', label: 'Refunded' },
+  { value: 'completed', label: 'Completed' },
+];
+
+const RETURN_ROW_STATUSES = ['requested', 'approved', 'rejected', 'picked_up', 'refunded', 'completed'];
+
 export function ReturnsPage() {
-  const { data, isLoading } = useGetAdminReturnsQuery({ page: 1, limit: 30 });
+  const {
+    page,
+    search,
+    searchDraft,
+    filters,
+    hasActiveFilters,
+    setSearchDraft,
+    setPage,
+    setFilter,
+    applySearch,
+    clearAll,
+  } = useAdminQueryState({ status: '', from: '', to: '' });
+  const { data, isLoading, isFetching } = useGetAdminReturnsQuery({
+    page,
+    limit: 20,
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.from ? { from: filters.from } : {}),
+    ...(filters.to ? { to: filters.to } : {}),
+    ...(search ? { search } : {}),
+  });
   const [update] = useUpdateAdminReturnMutation();
   const rows = data?.items || [];
+  const meta = data?.meta;
   const toast = useToast();
   const handleStatusChange = async (id, status) => {
     try {
@@ -512,13 +686,137 @@ export function ReturnsPage() {
       toast.error(extractErrorMessage(err, 'Could not update return status'));
     }
   };
-  return <Page name="Returns">{isLoading ? <Loading /> : <Table columns={['Order', 'Customer', 'Reason', 'Requested', 'Status']} rows={rows} render={(r) => <tr key={r._id}><td className="px-4 py-3 font-medium">{r.order?.orderNumber || '—'}</td><td className="px-4 py-3">{r.user?.name || 'Customer'}</td><td className="px-4 py-3">{r.reason}</td><td className="px-4 py-3">{formatDate(r.createdAt)}</td><td className="px-4 py-3"><StatusSelect value={r.status} options={['requested', 'approved', 'rejected', 'picked_up', 'refunded', 'completed']} onChange={(status) => handleStatusChange(r._id, status)} /></td></tr>} />}</Page>;
+  return (
+    <Page name="Returns">
+      <AdminFilterBar
+        searchValue={searchDraft}
+        onSearchChange={setSearchDraft}
+        onSearchSubmit={applySearch}
+        searchPlaceholder="Search by return ID, order ID, customer or product"
+        searchAriaLabel="Search returns"
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={clearAll}
+      >
+        <Select
+          aria-label="Filter returns by status"
+          containerClassName="w-full sm:w-44"
+          value={filters.status}
+          options={RETURN_STATUS_FILTER_OPTIONS}
+          onChange={(event) => setFilter('status', event.target.value)}
+        />
+        <Input
+          type="date"
+          label="From"
+          aria-label="From date"
+          containerClassName="w-full sm:w-40"
+          value={filters.from}
+          max={filters.to || undefined}
+          onChange={(event) => setFilter('from', event.target.value)}
+        />
+        <Input
+          type="date"
+          label="To"
+          aria-label="To date"
+          containerClassName="w-full sm:w-40"
+          value={filters.to}
+          min={filters.from || undefined}
+          onChange={(event) => setFilter('to', event.target.value)}
+        />
+      </AdminFilterBar>
+      {isLoading ? <Loading /> : rows.length === 0 ? (
+        <EmptyState
+          title="No return requests found"
+          description={hasActiveFilters ? 'Try clearing or adjusting your search and filters.' : 'Nothing to show yet.'}
+          action={hasActiveFilters ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : undefined}
+        />
+      ) : (
+        <>
+          <div className="relative overflow-x-auto rounded-2xl bg-surface shadow-card">
+            {isFetching && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand-500" />}
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400">
+                <tr>
+                  {['Return ID', 'Order', 'Customer', 'Items & Reason', 'Requested', 'Status'].map((column) => (
+                    <th key={column} className="px-4 py-3 font-semibold">{column}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-100">
+                {rows.map((r) => (
+                  <tr key={r._id}>
+                    <td className="px-4 py-3 font-medium text-navy-900">
+                      <span>{r.returnNumber || '—'}</span>
+                      {r.type && <span className="mt-0.5 block text-xs capitalize text-navy-400">{r.type}</span>}
+                    </td>
+                    <td className="px-4 py-3 font-medium">{r.order?.orderNumber || '—'}</td>
+                    <td className="px-4 py-3">
+                      <span className="font-medium text-navy-900">{r.user?.name || 'Customer'}</span>
+                      {r.user?.email && <span className="mt-0.5 block text-xs text-navy-400">{r.user.email}</span>}
+                    </td>
+                    <td className="max-w-xs px-4 py-3">
+                      <p className="font-medium text-navy-800">
+                        {r.items?.map((item) => item.name).filter(Boolean).join(', ') || '—'}
+                      </p>
+                      <p className="mt-0.5 text-xs text-navy-500">
+                        {r.items?.[0]?.reason || r.comment || '—'}
+                      </p>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">{formatDate(r.createdAt)}</td>
+                    <td className="px-4 py-3">
+                      <StatusSelect
+                        value={r.status}
+                        options={RETURN_ROW_STATUSES}
+                        onChange={(status) => handleStatusChange(r._id, status)}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={setPage} />}
+        </>
+      )}
+    </Page>
+  );
 }
+
+const USER_ROLE_OPTIONS = [
+  { value: '', label: 'All roles' },
+  { value: 'user', label: 'User' },
+  { value: 'admin', label: 'Admin' },
+];
+
+const USER_STATUS_OPTIONS = [
+  { value: '', label: 'All statuses' },
+  { value: 'true', label: 'Active' },
+  { value: 'false', label: 'Disabled' },
+];
+
 export function UsersPage() {
-  const { data, isLoading } = useGetAdminUsersQuery({ page: 1, limit: 50 });
+  const {
+    page,
+    search,
+    searchDraft,
+    filters,
+    hasActiveFilters,
+    setSearchDraft,
+    setPage,
+    setFilter,
+    applySearch,
+    clearAll,
+  } = useAdminQueryState({ role: '', isActive: '' });
+  const { data, isLoading, isFetching } = useGetAdminUsersQuery({
+    page,
+    limit: 20,
+    ...(filters.role ? { role: filters.role } : {}),
+    ...(filters.isActive ? { isActive: filters.isActive } : {}),
+    ...(search ? { search } : {}),
+  });
   const [setActive] = useSetUserActiveMutation();
   const [setRole] = useSetUserRoleMutation();
   const rows = data?.items || [];
+  const meta = data?.meta;
   const toast = useToast();
   const handleRoleChange = async (id, role) => {
     try {
@@ -538,19 +836,66 @@ export function UsersPage() {
   };
   return (
     <Page name="Users">
-      {isLoading ? <Loading /> : (
-        <Table
-          columns={['User', 'Joined', 'Role', 'Access']}
-          rows={rows}
-          render={(u) => (
-            <tr key={u._id}>
-              <td className="px-4 py-3"><span className="font-medium">{u.name}</span><span className="block text-xs text-navy-400">{u.email}</span></td>
-              <td className="px-4 py-3">{formatDate(u.createdAt)}</td>
-              <td className="px-4 py-3"><StatusSelect value={u.role} options={['user', 'admin']} onChange={(role) => handleRoleChange(u._id, role)} /></td>
-              <td className="px-4 py-3"><button type="button" onClick={() => handleToggleActive(u._id, u.isActive)} className="text-sm font-semibold text-brand-600">{u.isActive ? 'Active' : 'Disabled'}</button></td>
-            </tr>
-          )}
+      <AdminFilterBar
+        searchValue={searchDraft}
+        onSearchChange={setSearchDraft}
+        onSearchSubmit={applySearch}
+        searchPlaceholder="Search by name, email or phone"
+        searchAriaLabel="Search users"
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={clearAll}
+      >
+        <Select
+          aria-label="Filter users by role"
+          containerClassName="w-full sm:w-40"
+          value={filters.role}
+          options={USER_ROLE_OPTIONS}
+          onChange={(event) => setFilter('role', event.target.value)}
         />
+        <Select
+          aria-label="Filter users by account status"
+          containerClassName="w-full sm:w-44"
+          value={filters.isActive}
+          options={USER_STATUS_OPTIONS}
+          onChange={(event) => setFilter('isActive', event.target.value)}
+        />
+      </AdminFilterBar>
+      {isLoading ? <Loading /> : rows.length === 0 ? (
+        <EmptyState
+          title="No users found"
+          description={hasActiveFilters ? 'Try clearing or adjusting your search and filters.' : 'Nothing to show yet.'}
+          action={hasActiveFilters ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : undefined}
+        />
+      ) : (
+        <>
+          <div className="relative overflow-x-auto rounded-2xl bg-surface shadow-card">
+            {isFetching && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand-500" />}
+            <table className="w-full min-w-[650px] text-left text-sm">
+              <thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400">
+                <tr>
+                  {['User', 'Joined', 'Role', 'Access'].map((column) => (
+                    <th key={column} className="px-4 py-3 font-semibold">{column}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-navy-100">
+                {rows.map((u) => (
+                  <tr key={u._id}>
+                    <td className="px-4 py-3">
+                      <span className="font-medium">{u.name}</span>
+                      <span className="block text-xs text-navy-400">{u.email}</span>
+                      {u.phone && <span className="block text-xs text-navy-400">{u.phone}</span>}
+                    </td>
+                    <td className="px-4 py-3">{formatDate(u.createdAt)}</td>
+                    <td className="px-4 py-3"><StatusSelect value={u.role} options={['user', 'admin']} onChange={(role) => handleRoleChange(u._id, role)} /></td>
+                    <td className="px-4 py-3"><button type="button" onClick={() => handleToggleActive(u._id, u.isActive)} className="text-sm font-semibold text-brand-600">{u.isActive ? 'Active' : 'Disabled'}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {meta && <Pagination className="mt-6" page={meta.page} totalPages={meta.totalPages} onChange={setPage} />}
+        </>
       )}
     </Page>
   );

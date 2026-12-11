@@ -9,6 +9,7 @@ import { couponService } from '../services/coupon.service.js';
 import { bannerService } from '../services/banner.service.js';
 import { adminUserService } from '../services/admin-user.service.js';
 import { settingsService } from '../services/settings.service.js';
+import { brandService } from '../services/brand.service.js';
 
 export const adminController = {
   // ── Analytics ────────────────────────────────────────────────────────────
@@ -48,6 +49,10 @@ export const adminController = {
   }),
   adminProducts: asyncHandler(async (req, res) => {
     const { data, meta } = await productService.adminList(req.query);
+    return sendSuccess(res, { data, meta });
+  }),
+  brands: asyncHandler(async (req, res) => {
+    const { data, meta } = await brandService.adminList(req.query);
     return sendSuccess(res, { data, meta });
   }),
 

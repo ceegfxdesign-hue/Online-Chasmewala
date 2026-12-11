@@ -6,6 +6,10 @@ import { protect, authorize } from '../../middlewares/auth.middleware.js';
 import { ROLES } from '../../constants/index.js';
 import {
   idParam,
+  listAdminOrdersSchema,
+  listAdminReturnsSchema,
+  listAdminUsersSchema,
+  listAdminBrandsSchema,
   updateOrderStatusSchema,
   updateReturnStatusSchema,
   moderateReviewSchema,
@@ -17,6 +21,7 @@ import {
   setUserRoleSchema,
   updateSettingsSchema,
 } from '../../validators/admin.validator.js';
+import { listAdminProductsSchema } from '../../validators/product.validator.js';
 
 const router = Router();
 router.use(protect, authorize(ROLES.ADMIN));
@@ -33,14 +38,15 @@ router.get('/reports/sales', adminController.salesReport);
 
 // Inventory
 router.get('/inventory/low-stock', adminController.lowStock);
-router.get('/products', adminController.adminProducts);
+router.get('/products', validate(listAdminProductsSchema), adminController.adminProducts);
+router.get('/brands', validate(listAdminBrandsSchema), adminController.brands);
 
 // Orders
-router.get('/orders', adminController.orders);
+router.get('/orders', validate(listAdminOrdersSchema), adminController.orders);
 router.patch('/orders/:id/status', validate(updateOrderStatusSchema), adminController.updateOrderStatus);
 
 // Returns
-router.get('/returns', adminController.returns);
+router.get('/returns', validate(listAdminReturnsSchema), adminController.returns);
 router.patch('/returns/:id/status', validate(updateReturnStatusSchema), adminController.updateReturnStatus);
 
 // Reviews
@@ -60,7 +66,7 @@ router.patch('/banners/:id', validate(updateBannerSchema), adminController.updat
 router.delete('/banners/:id', validate(idParam), adminController.removeBanner);
 
 // Users
-router.get('/users', adminController.users);
+router.get('/users', validate(listAdminUsersSchema), adminController.users);
 router.get('/users/:id', validate(idParam), adminController.user);
 router.patch('/users/:id/active', validate(setUserActiveSchema), adminController.setUserActive);
 router.patch('/users/:id/role', validate(setUserRoleSchema), adminController.setUserRole);

@@ -14,6 +14,7 @@ import { LENS_PACKAGE_PRODUCT_TYPES } from '../constants/frameLenses.js';
 import { getPackageEnabledProductTypes } from '../utils/lensPackageEligibility.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
+import { buildSearchRegex } from '../utils/adminQuery.js';
 
 const SORT_MAP = {
   newest: { createdAt: -1, _id: 1 },
@@ -389,14 +390,53 @@ export const productService = {
   },
 
   /** Admin listing including inactive products. */
-  async adminList(query) {
+  async adminList(query = {}) {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
-    if (query.search) filter.$or = [
-      { name: new RegExp(query.search, 'i') },
-      { sku: new RegExp(query.search, 'i') },
-    ];
-    if (query.lowStock === 'true') filter.$expr = { $lte: ['$stock', '$lowStockThreshold'] };
+
+    const [categoryIds, brandIds] = await Promise.all([
+      query.category ? resolveRefs(categoryRepository, query.category) : Promise.resolve(null),
+      query.brand ? resolveRefs(brandRepository, query.brand) : Promise.resolve(null),
+    ]);
+    if (categoryIds !== null) {
+      if (!categoryIds.length) return { data: [], meta: buildMeta({ page, limit, total: 0 }) };
+      filter.category = { $in: categoryIds };
+    }
+    if (brandIds !== null) {
+      if (!brandIds.length) return { data: [], meta: buildMeta({ page, limit, total: 0 }) };
+      filter.brand = { $in: brandIds };
+    }
+
+    if (query.contactLensKind) filter['contactLens.kind'] = query.contactLensKind;
+    if (query.isActive === 'true') filter.isActive = true;
+    else if (query.isActive === 'false') filter.isActive = false;
+
+    if (query.stockStatus === 'in_stock') {
+      filter.stock = { $gt: 0 };
+    } else if (query.stockStatus === 'out_of_stock') {
+      filter.stock = { $lte: 0 };
+    } else if (query.stockStatus === 'low_stock') {
+      filter.$expr = { $and: [{ $gt: ['$stock', 0] }, { $lte: ['$stock', '$lowStockThreshold'] }] };
+    } else if (query.lowStock === 'true') {
+      filter.$expr = { $lte: ['$stock', '$lowStockThreshold'] };
+    }
+
+    const rx = buildSearchRegex(query.search);
+    if (rx) {
+      const [matchingBrands, matchingCategories] = await Promise.all([
+        brandRepository.find({ name: rx }, { select: '_id', lean: true }),
+        categoryRepository.find({ name: rx }, { select: '_id', lean: true }),
+      ]);
+      const orClauses = [{ name: rx }, { sku: rx }, { 'contactLens.kind': rx }];
+      if (matchingBrands.length) {
+        orClauses.push({ brand: { $in: matchingBrands.map((b) => b._id) } });
+      }
+      if (matchingCategories.length) {
+        orClauses.push({ category: { $in: matchingCategories.map((c) => c._id) } });
+      }
+      filter.$or = orClauses;
+    }
+
     const { data, total } = await productRepository.paginate(filter, {
       sort: { createdAt: -1 },
       skip,

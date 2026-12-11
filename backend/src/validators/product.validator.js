@@ -53,6 +53,26 @@ export const listProductsSchema = {
   }),
 };
 
+const optionalEmpty = (schema) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    schema.optional()
+  );
+
+export const listAdminProductsSchema = {
+  query: z.object({
+    page: z.coerce.number().int().positive().optional(),
+    limit: z.coerce.number().int().positive().max(100).optional(),
+    search: optionalEmpty(z.string().trim().max(100)),
+    category: optionalEmpty(z.string().trim().max(100)),
+    brand: optionalEmpty(z.string().trim().max(100)),
+    stockStatus: optionalEmpty(z.enum(['in_stock', 'low_stock', 'out_of_stock'])),
+    lowStock: optionalEmpty(z.enum(['true', 'false'])),
+    isActive: optionalEmpty(z.enum(['true', 'false'])),
+    contactLensKind: optionalEmpty(z.enum(['clear', 'color', 'solution', 'accessory'])),
+  }),
+};
+
 export const collectionsSchema = {
   query: z.object({
     seed: z.string().trim().min(1).max(128).optional(),

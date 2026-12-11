@@ -5,6 +5,7 @@
 import { userRepository, orderRepository } from '../repositories/index.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
+import { buildSearchRegex } from '../utils/adminQuery.js';
 import { ROLES } from '../constants/index.js';
 
 export const adminUserService = {
@@ -12,11 +13,11 @@ export const adminUserService = {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
     if (query.role) filter.role = query.role;
-    if (query.search) {
-      filter.$or = [
-        { name: new RegExp(query.search, 'i') },
-        { email: new RegExp(query.search, 'i') },
-      ];
+    if (query.isActive === 'true') filter.isActive = true;
+    else if (query.isActive === 'false') filter.isActive = false;
+    const rx = buildSearchRegex(query.search);
+    if (rx) {
+      filter.$or = [{ name: rx }, { email: rx }, { phone: rx }];
     }
     const { data, total } = await userRepository.paginate(filter, {
       sort: { createdAt: -1 },

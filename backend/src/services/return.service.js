@@ -2,9 +2,11 @@
  * Returns & exchanges. A customer can request a return/exchange for a delivered
  * order; admins approve/reject and process refunds.
  */
-import { returnRepository, orderRepository } from '../repositories/index.js';
+import mongoose from 'mongoose';
+import { returnRepository, orderRepository, userRepository } from '../repositories/index.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
+import { buildSearchRegex, buildDateRangeFilter } from '../utils/adminQuery.js';
 import { RETURN_STATUS, ORDER_STATUS } from '../constants/index.js';
 import { eventBus, EVENTS } from '../events/eventBus.js';
 
@@ -69,6 +71,27 @@ export const returnService = {
     const { page, limit, skip } = getPagination(query, { defaultLimit: 20, maxLimit: 100 });
     const filter = {};
     if (query.status) filter.status = query.status;
+    const createdAt = buildDateRangeFilter(query.from, query.to);
+    if (createdAt) filter.createdAt = createdAt;
+    const rx = buildSearchRegex(query.search);
+    if (rx) {
+      const [matchingOrders, matchingUsers] = await Promise.all([
+        orderRepository.find({ orderNumber: rx }, { select: '_id', lean: true }),
+        userRepository.find({ name: rx }, { select: '_id', lean: true }),
+      ]);
+      const orClauses = [{ returnNumber: rx }, { 'items.name': rx }];
+      const trimmedSearch = query.search.trim();
+      if (mongoose.isValidObjectId(trimmedSearch)) {
+        orClauses.push({ _id: trimmedSearch }, { order: trimmedSearch });
+      }
+      if (matchingOrders.length) {
+        orClauses.push({ order: { $in: matchingOrders.map((o) => o._id) } });
+      }
+      if (matchingUsers.length) {
+        orClauses.push({ user: { $in: matchingUsers.map((u) => u._id) } });
+      }
+      filter.$or = orClauses;
+    }
     const { data, total } = await returnRepository.paginate(filter, {
       sort: { createdAt: -1 },
       skip,

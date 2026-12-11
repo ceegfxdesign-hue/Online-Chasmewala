@@ -6,6 +6,7 @@ import { protect, authorize } from '../../middlewares/auth.middleware.js';
 import { ROLES } from '../../constants/index.js';
 import {
   listProductsSchema,
+  listAdminProductsSchema,
   collectionsSchema,
   slugParamSchema,
   createProductSchema,
@@ -26,7 +27,7 @@ router.get('/media/:id/:index', productController.image);
 router.get('/media/:id/variant/:variantIndex/:imageIndex', productController.variantImage);
 
 // ── Admin (place before /:slug to avoid capture) ────────────────────────────
-router.get('/admin', protect, authorize(ROLES.ADMIN), productController.adminList);
+router.get('/admin', protect, authorize(ROLES.ADMIN), validate(listAdminProductsSchema), productController.adminList);
 router.post(
   '/admin/enable-lens-package',
   protect,

@@ -39,9 +39,10 @@ export const adminApi = baseApi.injectEndpoints({
     createCategory: builder.mutation({ query: (body) => ({ url: '/categories', method: 'post', data: body }), invalidatesTags: ['Admin', 'Category'] }),
     updateCategory: builder.mutation({ query: ({ id, ...body }) => ({ url: `/categories/${id}`, method: 'patch', data: body }), invalidatesTags: ['Admin', 'Category'] }),
     deleteCategory: builder.mutation({ query: (id) => ({ url: `/categories/${id}`, method: 'delete' }), invalidatesTags: ['Admin', 'Category'] }),
-    createBrand: builder.mutation({ query: (body) => ({ url: '/brands', method: 'post', data: body }), invalidatesTags: ['Admin', 'Brand'] }),
-    updateBrand: builder.mutation({ query: ({ id, ...body }) => ({ url: `/brands/${id}`, method: 'patch', data: body }), invalidatesTags: ['Admin', 'Brand'] }),
-    deleteBrand: builder.mutation({ query: (id) => ({ url: `/brands/${id}`, method: 'delete' }), invalidatesTags: ['Admin', 'Brand'] }),
+    getAdminBrands: builder.query({ query: (params) => ({ url: '/admin/brands', params }), transformResponse: list, providesTags: ['Admin', 'Brand'] }),
+    createBrand: builder.mutation({ query: (body) => ({ url: '/brands', method: 'post', data: body }), invalidatesTags: ['Admin', 'Brand', { type: 'Brand', id: 'LIST' }] }),
+    updateBrand: builder.mutation({ query: ({ id, ...body }) => ({ url: `/brands/${id}`, method: 'patch', data: body }), invalidatesTags: ['Admin', 'Brand', { type: 'Brand', id: 'LIST' }] }),
+    deleteBrand: builder.mutation({ query: (id) => ({ url: `/brands/${id}`, method: 'delete' }), invalidatesTags: ['Admin', 'Brand', { type: 'Brand', id: 'LIST' }] }),
   }),
 });
 
@@ -52,6 +53,6 @@ export const {
   useUpdateAdminCouponMutation, useDeleteAdminCouponMutation, useGetAdminBannersQuery, useCreateAdminBannerMutation,
   useUpdateAdminBannerMutation, useDeleteAdminBannerMutation, useGetAdminUsersQuery, useSetUserActiveMutation,
   useSetUserRoleMutation, useGetLowStockQuery, useGetSalesReportQuery, useGetSettingsQuery, useUpdateSettingsMutation,
-  useCreateCategoryMutation, useUpdateCategoryMutation, useDeleteCategoryMutation, useCreateBrandMutation,
+  useCreateCategoryMutation, useUpdateCategoryMutation, useDeleteCategoryMutation, useGetAdminBrandsQuery, useCreateBrandMutation,
   useUpdateBrandMutation, useDeleteBrandMutation,
 } = adminApi;

@@ -8,11 +8,11 @@ import {
   FiMapPin,
   FiPackage,
   FiPhone,
-  FiSearch,
   FiTruck,
   FiUser,
 } from 'react-icons/fi';
 import { OrderStatusBadge } from '@/components/account/StatusBadge';
+import { AdminFilterBar } from '@/components/admin/AdminFilterBar';
 import {
   Badge,
   Button,
@@ -29,6 +29,7 @@ import {
   useGetAdminOrdersQuery,
   useUpdateAdminOrderMutation,
 } from '@/features/admin/adminApi';
+import { useAdminQueryState } from '@/hooks/useAdminQueryState';
 import { useToast } from '@/contexts/ToastContext';
 import { formatDateTime, formatPrice, titleCase, extractErrorMessage } from '@/lib/format';
 
@@ -41,6 +42,14 @@ const ORDER_STATUSES = [
   { value: 'out_for_delivery', label: 'Out for delivery' },
   { value: 'delivered', label: 'Delivered' },
   { value: 'cancelled', label: 'Cancelled' },
+];
+
+const PAYMENT_STATUSES = [
+  { value: '', label: 'All payment statuses' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'paid', label: 'Paid' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'refunded', label: 'Refunded' },
 ];
 
 const PAYMENT_BADGES = {
@@ -329,27 +338,32 @@ function OrderDetailsModal({ order, open, onClose, onStatusChange, updating }) {
 }
 
 export default function AdminOrdersPage() {
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState('');
-  const [searchDraft, setSearchDraft] = useState('');
-  const [search, setSearch] = useState('');
+  const {
+    page,
+    search,
+    searchDraft,
+    filters,
+    hasActiveFilters,
+    setSearchDraft,
+    setPage,
+    setFilter,
+    applySearch,
+    clearAll,
+  } = useAdminQueryState({ status: '', paymentStatus: '', from: '', to: '' });
   const [selectedOrder, setSelectedOrder] = useState(null);
   const toast = useToast();
   const { data, isLoading, isFetching, isError, refetch } = useGetAdminOrdersQuery({
     page,
     limit: 20,
-    ...(status ? { status } : {}),
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.paymentStatus ? { paymentStatus: filters.paymentStatus } : {}),
+    ...(filters.from ? { from: filters.from } : {}),
+    ...(filters.to ? { to: filters.to } : {}),
     ...(search ? { search } : {}),
   });
   const [updateOrder, { isLoading: updating }] = useUpdateAdminOrderMutation();
   const orders = data?.items || [];
   const meta = data?.meta;
-
-  const submitSearch = (event) => {
-    event.preventDefault();
-    setPage(1);
-    setSearch(searchDraft.trim());
-  };
 
   const updateStatus = async (id, nextStatus, tracking) => {
     try {
@@ -380,44 +394,48 @@ export default function AdminOrdersPage() {
         )}
       </div>
 
-      <Card elevation="flat" className="mb-5">
-        <CardBody className="p-4 sm:p-4">
-          <div className="grid items-end gap-3 lg:grid-cols-[minmax(260px,1fr)_240px_auto]">
-            <form onSubmit={submitSearch} className="flex gap-2">
-              <Input
-                aria-label="Search by order number"
-                value={searchDraft}
-                onChange={(event) => setSearchDraft(event.target.value)}
-                leftIcon={<FiSearch />}
-                placeholder="Search order number"
-              />
-              <Button type="submit" variant="secondary">Search</Button>
-            </form>
-            <Select
-              aria-label="Filter orders by status"
-              value={status}
-              options={ORDER_STATUSES}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setPage(1);
-              }}
-            />
-            {(status || search) && (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setStatus('');
-                  setSearch('');
-                  setSearchDraft('');
-                  setPage(1);
-                }}
-              >
-                Clear filters
-              </Button>
-            )}
-          </div>
-        </CardBody>
-      </Card>
+      <AdminFilterBar
+        searchValue={searchDraft}
+        onSearchChange={setSearchDraft}
+        onSearchSubmit={applySearch}
+        searchPlaceholder="Search by order ID, name, email or phone"
+        searchAriaLabel="Search orders by order ID, customer name, email or phone"
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={clearAll}
+      >
+        <Select
+          aria-label="Filter orders by status"
+          containerClassName="w-full sm:w-44"
+          value={filters.status}
+          options={ORDER_STATUSES}
+          onChange={(event) => setFilter('status', event.target.value)}
+        />
+        <Select
+          aria-label="Filter orders by payment status"
+          containerClassName="w-full sm:w-44"
+          value={filters.paymentStatus}
+          options={PAYMENT_STATUSES}
+          onChange={(event) => setFilter('paymentStatus', event.target.value)}
+        />
+        <Input
+          type="date"
+          label="From"
+          aria-label="From date"
+          containerClassName="w-full sm:w-40"
+          value={filters.from}
+          max={filters.to || undefined}
+          onChange={(event) => setFilter('from', event.target.value)}
+        />
+        <Input
+          type="date"
+          label="To"
+          aria-label="To date"
+          containerClassName="w-full sm:w-40"
+          value={filters.to}
+          min={filters.from || undefined}
+          onChange={(event) => setFilter('to', event.target.value)}
+        />
+      </AdminFilterBar>
 
       {isLoading ? (
         <div className="space-y-3">
@@ -436,7 +454,8 @@ export default function AdminOrdersPage() {
         <EmptyState
           icon={<FiPackage />}
           title="No orders found"
-          description={status || search ? 'Try clearing the current filters.' : 'Placed orders will appear here.'}
+          description={hasActiveFilters ? 'Try clearing the current filters.' : 'Placed orders will appear here.'}
+          action={hasActiveFilters ? <Button variant="secondary" onClick={clearAll}>Clear filters</Button> : undefined}
         />
       ) : (
         <>
