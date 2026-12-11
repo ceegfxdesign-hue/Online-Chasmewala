@@ -158,7 +158,163 @@ function CatalogPage({ kind }) {
     </Page>
   );
 }
-export const CategoriesPage = () => <CatalogPage kind="Category" />; export const BrandsPage = () => <CatalogPage kind="Brand" />;
+export const CategoriesPage = () => <CatalogPage kind="Category" />;
+
+const BRAND_STATUS_OPTIONS = [
+  { value: '', label: 'All statuses' },
+  { value: 'true', label: 'Active' },
+  { value: 'false', label: 'Inactive' },
+];
+
+export function BrandsPage() {
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300).trim();
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+
+  useEffect(() => {
+    setAppliedSearch(debouncedSearch);
+  }, [debouncedSearch]);
+
+  const { data: brands = [], isLoading, isFetching, isError, error, refetch } = useGetBrandsQuery({
+    includeInactive: true,
+    ...(appliedSearch ? { search: appliedSearch } : {}),
+    ...(statusFilter ? { isActive: statusFilter } : {}),
+  });
+  const [createBrand] = useCreateBrandMutation();
+  const [updateBrand] = useUpdateBrandMutation();
+  const [deleteBrand] = useDeleteBrandMutation();
+  const [editing, setEditing] = useState(null);
+  const toast = useToast();
+  const hasFilters = Boolean(search || appliedSearch || statusFilter);
+
+  const clearFilters = () => {
+    setSearch('');
+    setAppliedSearch('');
+    setStatusFilter('');
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body = Object.fromEntries(form);
+    body.name = (body.name || '').trim();
+    if (!body.name) {
+      toast.error('Brand name is required');
+      return;
+    }
+    body.order = Number(body.order || 0);
+    body.isActive = form.get('isActive') === 'on';
+    body.isFeatured = form.get('isFeatured') === 'on';
+    if (body.description) body.description = body.description.trim();
+    if (body.logo) body.logo = body.logo.trim();
+    try {
+      if (editing?._id) await updateBrand({ id: editing._id, ...body }).unwrap();
+      else await createBrand(body).unwrap();
+      toast.success('Brand saved');
+      setEditing(null);
+    } catch (e) {
+      toast.error(extractErrorMessage(e, 'Unable to save Brand'));
+    }
+  };
+
+  const handleRemove = async (item) => {
+    if (!window.confirm(`Delete brand "${item.name}"? This cannot be undone.`)) return;
+    try {
+      await deleteBrand(item._id).unwrap();
+      toast.success('Brand deleted');
+    } catch (err) {
+      toast.error(extractErrorMessage(err, 'Unable to delete Brand'));
+    }
+  };
+
+  return (
+    <Page name="Brands" action={<Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add Brand</Button>}>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="w-full max-w-md">
+          <Input
+            value={search}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setSearch(nextValue);
+              if (!nextValue.trim() && appliedSearch) {
+                setAppliedSearch('');
+              }
+            }}
+            leftIcon={<FiSearch />}
+            placeholder="Search by brand name"
+            aria-label="Search brands"
+          />
+        </div>
+        <Select
+          aria-label="Filter brands by status"
+          containerClassName="w-full sm:w-44"
+          value={statusFilter}
+          options={BRAND_STATUS_OPTIONS}
+          onChange={(event) => setStatusFilter(event.target.value)}
+        />
+        {hasFilters && (
+          <Button type="button" variant="ghost" onClick={clearFilters}>
+            Clear
+          </Button>
+        )}
+      </div>
+      {isLoading ? (
+        <Loading />
+      ) : isError ? (
+        <EmptyState
+          title="Brands could not be loaded"
+          description={extractErrorMessage(error, 'Check the backend connection and try again.')}
+          action={<Button onClick={refetch}>Try again</Button>}
+        />
+      ) : brands.length === 0 ? (
+        <EmptyState
+          title="No brands found"
+          description={appliedSearch || statusFilter ? 'Try clearing or adjusting your search and status filter.' : 'Nothing to show yet.'}
+          action={appliedSearch || statusFilter ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined}
+        />
+      ) : (
+        <div className="relative overflow-x-auto rounded-2xl bg-surface shadow-card">
+          {isFetching && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand-500" />}
+          <table className="w-full min-w-[650px] text-left text-sm">
+            <thead className="border-b border-navy-100 text-xs uppercase tracking-wide text-navy-400">
+              <tr>
+                {['Brand', 'Slug', 'Order', 'Status', 'Actions'].map((column) => (
+                  <th key={column} className="px-4 py-3 font-semibold">{column}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-navy-100">
+              {brands.map((x) => (
+                <tr key={x._id}>
+                  <td className="px-4 py-3 font-medium">{x.name}</td>
+                  <td className="px-4 py-3 text-navy-500">{x.slug}</td>
+                  <td className="px-4 py-3">{x.order}</td>
+                  <td className="px-4 py-3">{x.isActive ? 'Active' : 'Inactive'}</td>
+                  <td className="flex gap-2 px-4 py-3">
+                    <Button size="icon" variant="ghost" aria-label="Edit" onClick={() => setEditing(x)}><FiEdit2 /></Button>
+                    <Button size="icon" variant="ghost" aria-label="Delete" onClick={() => handleRemove(x)}><FiTrash2 /></Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Modal open={editing !== null} onClose={() => setEditing(null)} title={`${editing?._id ? 'Edit' : 'Add'} Brand`}>
+        <form onSubmit={submit} className="space-y-4">
+          <Input name="name" label="Name" defaultValue={editing?.name} required />
+          <Input name="description" label="Description" defaultValue={editing?.description} />
+          <Input name="logo" label="Image URL" defaultValue={editing?.logo} />
+          <Input name="order" type="number" label="Display order" defaultValue={editing?.order || 0} />
+          <label className="flex gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={editing?.isActive !== false} /> Active</label>
+          <label className="flex gap-2 text-sm"><input name="isFeatured" type="checkbox" defaultChecked={editing?.isFeatured} /> Featured</label>
+          <Button type="submit" fullWidth>Save Brand</Button>
+        </form>
+      </Modal>
+    </Page>
+  );
+}
 
 export function ProductsPage() { const { data, isLoading } = useGetAdminProductsQuery({ page: 1, limit: 50 }); const { data: categories = [] } = useGetCategoriesQuery(); const { data: brands = [] } = useGetBrandsQuery(); const [create] = useCreateProductMutation(); const [update] = useUpdateProductMutation(); const [remove] = useDeleteProductMutation(); const [editing, setEditing] = useState(null); const toast = useToast(); const rows = data?.items || []; const submit = async (event) => { event.preventDefault(); const f = new FormData(event.currentTarget); const body = Object.fromEntries(f); ['price', 'mrp', 'stock', 'lowStockThreshold'].forEach((key) => { body[key] = Number(body[key] || 0); }); body.images = body.images.split('\n').map((image) => image.trim()).filter(Boolean); body.isActive = f.get('isActive') === 'on'; try { if (editing?._id) await update({ id: editing._id, ...body }).unwrap(); else await create(body).unwrap(); toast.success('Product saved'); setEditing(null); } catch (err) { toast.error(extractErrorMessage(err, 'Unable to save product')); } }; const handleRemove = async (p) => { if (!window.confirm(`Delete ${p.name}?`)) return; try { await remove(p._id).unwrap(); toast.success('Product deleted'); } catch (err) { toast.error(extractErrorMessage(err, 'Unable to delete product')); } }; return <Page name="Products" action={<Button leftIcon={<FiPlus />} onClick={() => setEditing({})}>Add product</Button>}>{isLoading ? <Loading /> : <><Table columns={['Product', 'SKU', 'Price', 'Stock', 'Published', 'Actions']} rows={rows} render={(p) => <tr key={p._id}><td className="px-4 py-3 font-medium">{p.name}</td><td className="px-4 py-3 text-navy-500">{p.sku}</td><td className="px-4 py-3">{formatPrice(p.price)}</td><td className="px-4 py-3">{p.stock}</td><td className="px-4 py-3">{p.isActive ? 'Yes' : 'No'}</td><td className="flex gap-2 px-4 py-3"><Button size="icon" variant="ghost" aria-label="Edit" onClick={() => setEditing(p)}><FiEdit2 /></Button><Button size="sm" variant="danger" onClick={() => handleRemove(p)}>Delete</Button></td></tr>} empty="No products found." /><Modal open={editing !== null} onClose={() => setEditing(null)} title={`${editing?._id ? 'Edit' : 'Add'} product`} size="xl"><form onSubmit={submit} className="grid gap-4 md:grid-cols-2"><Input name="name" label="Name" defaultValue={editing?.name} required /><Input name="sku" label="SKU" defaultValue={editing?.sku} required /><Select name="category" label="Category" defaultValue={editing?.category?._id || editing?.category} options={categories.map((x) => ({ value: x._id, label: x.name }))} required /><Select name="brand" label="Brand" defaultValue={editing?.brand?._id || editing?.brand} options={brands.map((x) => ({ value: x._id, label: x.name }))} required /><Input name="price" type="number" label="Selling price" defaultValue={editing?.price} required /><Input name="mrp" type="number" label="MRP" defaultValue={editing?.mrp} required /><Input name="stock" type="number" label="Stock" defaultValue={editing?.stock || 0} /><Input name="lowStockThreshold" type="number" label="Low-stock threshold" defaultValue={editing?.lowStockThreshold || 5} /><div className="md:col-span-2"><Textarea name="description" label="Description" defaultValue={editing?.description} required /></div><div className="md:col-span-2"><Textarea name="images" label="Image URLs (one per line)" defaultValue={editing?.images?.join('\n')} required /></div><label className="flex gap-2 text-sm"><input name="isActive" type="checkbox" defaultChecked={editing?.isActive !== false} /> Published</label><div className="md:col-span-2"><Button type="submit">Save product</Button></div></form></Modal></>}</Page>; }
 

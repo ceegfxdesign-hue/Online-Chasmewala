@@ -12,6 +12,7 @@ import { DEFAULT_FRAME_LENSES } from '@/lib/frameLenses';
 const mocks = vi.hoisted(() => ({
   ordersCalls: [],
   productsCalls: [],
+  brandsCalls: [],
   usersCalls: [],
   returnsCalls: [],
   updateReturn: vi.fn(),
@@ -89,12 +90,16 @@ vi.mock('@/features/products/productApi', () => ({
     isError: false,
     refetch: vi.fn(),
   }),
-  useGetBrandsQuery: () => ({
-    data: mocks.brandsData,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useGetBrandsQuery: (params) => {
+    mocks.brandsCalls.push(params);
+    return {
+      data: mocks.brandsData,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+  },
   useCreateProductMutation: () => [vi.fn()],
   useUpdateProductMutation: () => [vi.fn()],
   useDeleteProductMutation: () => [vi.fn()],
@@ -124,6 +129,7 @@ describe('Admin panel search and Returns status filter', () => {
   beforeEach(() => {
     mocks.ordersCalls.length = 0;
     mocks.productsCalls.length = 0;
+    mocks.brandsCalls.length = 0;
     mocks.usersCalls.length = 0;
     mocks.returnsCalls.length = 0;
     mocks.productsError = null;
@@ -270,22 +276,29 @@ describe('Admin panel search and Returns status filter', () => {
     expect(within(screen.getByRole('table')).getByText('Anti-Glare Premium')).toBeInTheDocument();
   });
 
-  it('retains Brands search bar and keeps it visible when search yields no matches', async () => {
+  it('loads Brands via GET /brands?includeInactive=true and supports search, status filter, and clear', async () => {
     const user = userEvent.setup();
     renderWithHelmet(<BrandsPage />);
+    expect(mocks.brandsCalls.at(-1)).toEqual({ includeInactive: true });
     expect(screen.getByText('Ray-Ban')).toBeInTheDocument();
     expect(screen.getByText('Oakley')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Search brands'), 'Ray');
-    expect(screen.getByText('Ray-Ban')).toBeInTheDocument();
-    expect(screen.queryByText('Oakley')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.brandsCalls.at(-1)).toEqual({ includeInactive: true, search: 'Ray' })
+    );
 
-    await user.type(screen.getByLabelText('Search brands'), 'UnknownBrand');
-    expect(screen.getByText('No matching results')).toBeInTheDocument();
-    expect(screen.getByLabelText('Search brands')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Filter brands by status'), 'false');
+    await waitFor(() =>
+      expect(mocks.brandsCalls.at(-1)).toEqual({
+        includeInactive: true,
+        search: 'Ray',
+        isActive: 'false',
+      })
+    );
 
-    await user.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(screen.getByText('Oakley')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(mocks.brandsCalls.at(-1)).toEqual({ includeInactive: true }));
   });
 
   it('searches Users across name, email, and phone via backend query and restores list on clear', async () => {

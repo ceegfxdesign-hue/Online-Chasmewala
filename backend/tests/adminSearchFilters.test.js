@@ -21,6 +21,7 @@ async function login(email, password) {
 
 describe('Admin Search and Returns Status Filter APIs', () => {
   let adminToken;
+  let userToken;
   let demoUser;
   let secondaryUser;
   let rayBrand;
@@ -30,6 +31,7 @@ describe('Admin Search and Returns Status Filter APIs', () => {
   beforeEach(async () => {
     await seedAll();
     adminToken = await login('admin@onlinechasmewala.com', 'Admin@123');
+    userToken = await login('demo@onlinechasmewala.com', 'Demo@123');
 
     demoUser = await userRepository.findOne({ email: 'demo@onlinechasmewala.com' });
     demoUser.phone = '9876543210';
@@ -59,6 +61,46 @@ describe('Admin Search and Returns Status Filter APIs', () => {
   });
 
   const asAdmin = () => ({ Authorization: `Bearer ${adminToken}` });
+  const asUser = () => ({ Authorization: `Bearer ${userToken}` });
+
+  it('extends GET /api/v1/brands for admin inactive brands, search, and status filter without bypassing auth', async () => {
+    const dormant = await brandRepository.create({
+      name: 'Dormant Optics',
+      isActive: false,
+      order: 99,
+    });
+
+    // Public request excludes inactive brands
+    const publicList = await request(app).get('/api/v1/brands');
+    expect(publicList.status).toBe(200);
+    expect(publicList.body.data.some((b) => b._id === String(dormant._id))).toBe(false);
+
+    // Unauthenticated or non-admin includeInactive=true is rejected
+    const anonAdminScope = await request(app).get('/api/v1/brands?includeInactive=true');
+    expect(anonAdminScope.status).toBe(401);
+    const userAdminScope = await request(app).get('/api/v1/brands?includeInactive=true').set(asUser());
+    expect(userAdminScope.status).toBe(403);
+
+    // Admin sees all brands by default with includeInactive=true
+    const adminAll = await request(app).get('/api/v1/brands?includeInactive=true').set(asAdmin());
+    expect(adminAll.status).toBe(200);
+    expect(adminAll.headers['cache-control']).toBe('no-store');
+    expect(adminAll.body.data.some((b) => b._id === String(dormant._id))).toBe(true);
+
+    // Search + isActive=false filter
+    const inactiveSearch = await request(app)
+      .get('/api/v1/brands?includeInactive=true&isActive=false&search=dormant')
+      .set(asAdmin());
+    expect(inactiveSearch.status).toBe(200);
+    expect(inactiveSearch.body.data.map((b) => b._id)).toEqual([String(dormant._id)]);
+
+    // Active filter excludes inactive brand
+    const activeSearch = await request(app)
+      .get('/api/v1/brands?includeInactive=true&isActive=true&search=dormant')
+      .set(asAdmin());
+    expect(activeSearch.status).toBe(200);
+    expect(activeSearch.body.data).toEqual([]);
+  });
 
   it('searches admin orders by order ID, customer name, email, phone, and preserves existing status filter + pagination', async () => {
     const product = await productRepository.findOne({ isActive: true });

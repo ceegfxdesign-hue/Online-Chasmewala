@@ -2,6 +2,21 @@ import { z } from 'zod';
 
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id');
 
+const optionalEmpty = (schema) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    schema.optional()
+  );
+
+export const listBrandsSchema = {
+  query: z.object({
+    featured: optionalEmpty(z.enum(['true', 'false'])),
+    includeInactive: optionalEmpty(z.enum(['true', 'false'])),
+    isActive: optionalEmpty(z.enum(['true', 'false'])),
+    search: optionalEmpty(z.string().trim().max(100)),
+  }),
+};
+
 export const idParamSchema = { params: z.object({ id: objectId }) };
 export const slugParamSchema = { params: z.object({ slug: z.string().trim().min(1) }) };
 

@@ -1,10 +1,17 @@
 import { brandRepository, productRepository } from '../repositories/index.js';
 import { ApiError } from '../utils/ApiError.js';
+import { buildSearchRegex } from '../utils/adminQuery.js';
 
 export const brandService = {
-  async list({ includeInactive = false, featured } = {}) {
+  async list({ includeInactive = false, featured, search, isActive } = {}) {
     const filter = includeInactive ? {} : { isActive: true };
+    if (includeInactive) {
+      if (isActive === 'true') filter.isActive = true;
+      else if (isActive === 'false') filter.isActive = false;
+    }
     if (featured) filter.isFeatured = true;
+    const rx = buildSearchRegex(search);
+    if (rx) filter.name = rx;
     return brandRepository.find(filter, { sort: { order: 1, name: 1 }, lean: true });
   },
 
