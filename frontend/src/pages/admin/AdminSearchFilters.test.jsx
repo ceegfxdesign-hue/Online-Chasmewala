@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   settingsData: null,
   ordersResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
   productsResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
+  productsError: null,
+  productsRefetch: vi.fn(),
   brandsResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
   usersResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
   returnsResponse: { items: [], meta: { page: 1, total: 0, totalPages: 1 } },
@@ -75,7 +77,14 @@ vi.mock('@/features/admin/adminApi', () => ({
 vi.mock('@/features/products/productApi', () => ({
   useGetAdminProductsQuery: (params) => {
     mocks.productsCalls.push(params);
-    return { data: mocks.productsResponse, isLoading: false, isFetching: false };
+    return {
+      data: mocks.productsError ? undefined : mocks.productsResponse,
+      isLoading: false,
+      isFetching: false,
+      isError: Boolean(mocks.productsError),
+      error: mocks.productsError,
+      refetch: mocks.productsRefetch,
+    };
   },
   useGetCategoriesQuery: () => ({
     data: [
@@ -121,6 +130,8 @@ describe('Admin panel search and filtering across all 7 pages', () => {
     mocks.brandsCalls.length = 0;
     mocks.usersCalls.length = 0;
     mocks.returnsCalls.length = 0;
+    mocks.productsError = null;
+    mocks.productsRefetch.mockReset();
     mocks.updateReturn.mockReset();
     mocks.settingsData = { frameLensConfiguration: structuredClone(DEFAULT_FRAME_LENSES) };
     mocks.brandsResponse = {
@@ -410,5 +421,18 @@ describe('Admin panel search and filtering across all 7 pages', () => {
 
     await user.click(screen.getByRole('button', { name: /Clear filters/i }));
     await waitFor(() => expect(mocks.returnsCalls.at(-1)).toEqual({ page: 1, limit: 20 }));
+  });
+
+  it('shows an error state with retry instead of "No products found" when loading products fails', async () => {
+    const user = userEvent.setup();
+    mocks.productsError = { message: 'Request timed out' };
+
+    renderWithHelmet(<AdminProductsPage />);
+    expect(screen.getByText('Products could not be loaded')).toBeInTheDocument();
+    expect(screen.getByText('Request timed out')).toBeInTheDocument();
+    expect(screen.queryByText('No products found')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(mocks.productsRefetch).toHaveBeenCalledOnce();
   });
 });

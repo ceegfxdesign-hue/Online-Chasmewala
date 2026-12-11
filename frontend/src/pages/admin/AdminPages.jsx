@@ -165,7 +165,7 @@ export function BrandsPage() {
     applySearch,
     clearAll,
   } = useAdminQueryState({ isActive: '' });
-  const { data, isLoading, isFetching } = useGetAdminBrandsQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminBrandsQuery({
     page,
     limit: 20,
     ...(search ? { search } : {}),
@@ -234,6 +234,12 @@ export function BrandsPage() {
       </AdminFilterBar>
       {isLoading ? (
         <Loading />
+      ) : isError ? (
+        <EmptyState
+          title="Brands could not be loaded"
+          description={extractErrorMessage(error, 'Check the backend connection and try again.')}
+          action={<Button onClick={refetch}>Try again</Button>}
+        />
       ) : rows.length === 0 ? (
         <EmptyState
           title="No brands found"
@@ -666,7 +672,7 @@ export function ReturnsPage() {
     applySearch,
     clearAll,
   } = useAdminQueryState({ status: '', from: '', to: '' });
-  const { data, isLoading, isFetching } = useGetAdminReturnsQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminReturnsQuery({
     page,
     limit: 20,
     ...(filters.status ? { status: filters.status } : {}),
@@ -723,7 +729,13 @@ export function ReturnsPage() {
           onChange={(event) => setFilter('to', event.target.value)}
         />
       </AdminFilterBar>
-      {isLoading ? <Loading /> : rows.length === 0 ? (
+      {isLoading ? <Loading /> : isError ? (
+        <EmptyState
+          title="Return requests could not be loaded"
+          description={extractErrorMessage(error, 'Check the backend connection and try again.')}
+          action={<Button onClick={refetch}>Try again</Button>}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState
           title="No return requests found"
           description={hasActiveFilters ? 'Try clearing or adjusting your search and filters.' : 'Nothing to show yet.'}
@@ -806,7 +818,7 @@ export function UsersPage() {
     applySearch,
     clearAll,
   } = useAdminQueryState({ role: '', isActive: '' });
-  const { data, isLoading, isFetching } = useGetAdminUsersQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminUsersQuery({
     page,
     limit: 20,
     ...(filters.role ? { role: filters.role } : {}),
@@ -860,7 +872,13 @@ export function UsersPage() {
           onChange={(event) => setFilter('isActive', event.target.value)}
         />
       </AdminFilterBar>
-      {isLoading ? <Loading /> : rows.length === 0 ? (
+      {isLoading ? <Loading /> : isError ? (
+        <EmptyState
+          title="Users could not be loaded"
+          description={extractErrorMessage(error, 'Check the backend connection and try again.')}
+          action={<Button onClick={refetch}>Try again</Button>}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState
           title="No users found"
           description={hasActiveFilters ? 'Try clearing or adjusting your search and filters.' : 'Nothing to show yet.'}

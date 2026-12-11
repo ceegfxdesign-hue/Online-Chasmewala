@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
+import { FiBox, FiEdit2, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { Button, EmptyState, Pagination, Select, Skeleton } from '@/components/ui';
 import { AdminFilterBar } from '@/components/admin/AdminFilterBar';
 import { ProductEditorModal } from '@/components/admin/ProductEditorModal';
@@ -46,7 +46,7 @@ export function AdminProductsPage() {
   } = useAdminQueryState({ category: '', brand: '', stockStatus: '', isActive: '' });
 
   const { data: lensConfiguration, isError: lensError, isLoading: lensesLoading } = useGetFrameLensConfigurationQuery();
-  const { data, isLoading, isFetching } = useGetAdminProductsQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminProductsQuery({
     page,
     limit: 20,
     ...(search ? { search } : {}),
@@ -144,6 +144,13 @@ export function AdminProductsPage() {
 
       {isLoading ? (
         <div className="space-y-3"><Skeleton className="h-20" /><Skeleton className="h-52" /></div>
+      ) : isError ? (
+        <EmptyState
+          icon={<FiBox />}
+          title="Products could not be loaded"
+          description={extractErrorMessage(error, 'Check the backend connection and try again.')}
+          action={<Button onClick={refetch}>Try again</Button>}
+        />
       ) : products.length ? (
         <>
           <div className="relative overflow-x-auto rounded-2xl bg-surface shadow-card">

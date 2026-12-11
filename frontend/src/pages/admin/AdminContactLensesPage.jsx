@@ -58,7 +58,7 @@ export default function AdminContactLensesPage() {
   const brands = brandsData?.items || [];
   const contactCategory = categories.find((category) => category.slug === 'contact-lenses');
 
-  const { data, isLoading, isFetching } = useGetAdminProductsQuery({
+  const { data, isLoading, isFetching, isError, error, refetch } = useGetAdminProductsQuery({
     page,
     limit: 20,
     category: contactCategory?._id || 'contact-lenses',
@@ -168,6 +168,13 @@ export default function AdminContactLensesPage() {
 
       {isLoading ? (
         <div className="space-y-3"><Skeleton className="h-20" /><Skeleton className="h-52" /></div>
+      ) : isError ? (
+        <EmptyState
+          icon={<FiPackage />}
+          title="Contact lenses could not be loaded"
+          description={extractErrorMessage(error, 'Check the backend connection and try again.')}
+          action={<Button onClick={refetch}>Try again</Button>}
+        />
       ) : products.length ? (
         <>
           <div className="relative overflow-x-auto rounded-2xl bg-surface shadow-card">
