@@ -1,3 +1,4 @@
+import { quoteRequest, useLensQuote } from '@/features/cart/lensQuote';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -16,8 +17,14 @@ import {
   FiTrash2,
   FiUpload,
 } from 'react-icons/fi';
-import { Button, Drawer, Input, Select, Modal } from '@/components/ui';
-import { normalizeFrameLenses, activeSorted, appliesTo, powerChoices, isPackageAllowedForProduct } from '@/lib/frameLenses';
+import { Button, Checkbox, Drawer, Input, Select, Modal } from '@/components/ui';
+import {
+  normalizeFrameLenses,
+  activeSorted,
+  appliesTo,
+  powerChoices,
+  isPackageAllowedForProduct,
+} from '@/lib/frameLenses';
 import { getOptimizedImageUrl } from '@/lib/images';
 import { easePremium } from '@/lib/motion';
 import { formatPrice } from '@/lib/format';
@@ -25,6 +32,21 @@ import { cn } from '@/utils/cn';
 import { useToast } from '@/contexts/ToastContext';
 import { LensPackageCard, PowerLensIllustration } from './LensPackageCard';
 import { LensPackageDetails } from './LensPackageDetails';
+
+const eyes = ['rightEye', 'leftEye'];
+const cylindrical = (f) => f.key === 'cyl' || f.key === 'axis';
+const fieldKey = (f, eye) => (eye ? eye + ':' + f.key : f.key);
+const targets = (f) => (f.scope === 'shared' ? [''] : eyes);
+const present = (v) => v != null && String(v).trim() !== '';
+
+function restorePrescription(rx) {
+  const entries = { ...rx?.values };
+  for (const eye of eyes) {
+    for (const [key, value] of Object.entries(rx?.[eye] || {})) entries[eye + ':' + key] ??= value;
+  }
+  if (present(rx?.pd)) entries.pd ??= rx.pd;
+  return entries;
+}
 
 const icons = {
   Eye: FiEye,
@@ -94,6 +116,8 @@ export function LensSelectionDrawer({
   // Strictly 2 prescription methods: manual entry or doctor slip upload
   const [method, setMethod] = useState('manual');
   const [values, setValues] = useState({});
+  const [linked, setLinked] = useState(false);
+  const [showCylinder, setShowCylinder] = useState(false);
   const [file, setFile] = useState(null);
   const [details, setDetails] = useState(null);
   const [showRxHelp, setShowRxHelp] = useState(false);
@@ -142,9 +166,55 @@ export function LensSelectionDrawer({
       p.categories.includes(category)
   );
 
-  const fields = config.prescriptionFields.filter(
-    (x) => x.isActive !== false && appliesTo(x, modeId)
+  const applicable = useMemo(
+    () =>
+      activeSorted(config.prescriptionFields)
+        .filter((f) => appliesTo(f, modeId))
+        .map((f) => {
+          const ranges = (f.ranges || []).filter(
+            (r) => r.powerType === modeId && r.isActive !== false
+          );
+          const options =
+            f.fieldType === 'text'
+              ? []
+              : powerChoices(f).filter(
+                  ({ value }) =>
+                    !ranges.length ||
+                    ranges.some((r) => Number(value) >= r.min && Number(value) <= r.max)
+                );
+          return { ...f, ranges, options };
+        }),
+    [config, modeId]
   );
+  const hasCylinder = applicable.some((f) => f.key === 'cyl');
+  const fields = applicable.filter((f) => !cylindrical(f) || (hasCylinder && showCylinder));
+  const perEye = fields.filter((f) => f.scope !== 'shared');
+  const shared = fields.filter((f) => f.scope === 'shared');
+  const toggleLink = (checked) => {
+    setLinked(checked);
+    if (!checked) return;
+    setValues((previous) => {
+      const next = { ...previous };
+      // Copy a whole eye so a right CYL can never inherit an unrelated left Axis.
+      const fromRight = perEye.some((f) => present(previous[fieldKey(f, 'rightEye')]));
+      for (const f of perEye) {
+        const right = fieldKey(f, 'rightEye'),
+          left = fieldKey(f, 'leftEye');
+        next[left] = next[right] = previous[fromRight ? right : left] ?? '';
+      }
+      return next;
+    });
+  };
+  const toggleCylinder = (checked) => {
+    setShowCylinder(checked);
+    if (!checked)
+      setValues((previous) => {
+        const next = { ...previous };
+        for (const f of applicable.filter(cylindrical))
+          for (const eye of targets(f)) delete next[fieldKey(f, eye)];
+        return next;
+      });
+  };
 
   const needsPrescription = Boolean(mode?.requiresPrescription) && !frameOnly;
   const lensPrice = Number(mode?.price || 0) + Number(pack?.price || 0);
@@ -161,7 +231,20 @@ export function LensSelectionDrawer({
     setPackageId(selectedOption?.packageId || '');
     setCategory(activeSorted(config.packageCategories)[0]?.id || '');
     setMethod(selectedPrescription?.method === 'upload' ? 'upload' : 'manual');
-    setValues(selectedPrescription?.values || {});
+    const restored = restorePrescription(selectedPrescription);
+    for (const f of config.prescriptionFields.filter(
+      (f) => f.fieldType === 'number' && appliesTo(f, selectedOption?.baseType)
+    )) {
+      for (const eye of targets(f)) {
+        const key = fieldKey(f, eye);
+        if (present(restored[key])) restored[key] = String(restored[key]).replace(/^\+/, '');
+      }
+    }
+    setValues(restored);
+    setLinked(false);
+    setShowCylinder(
+      eyes.some((eye) => ['cyl', 'axis'].some((key) => present(restored[eye + ':' + key])))
+    );
     setFile(selectedPrescription?.fileName ? selectedPrescription : null);
     setDetails(null);
     setShowRxHelp(false);
@@ -169,7 +252,14 @@ export function LensSelectionDrawer({
 
   const chooseMode = (item) => {
     setModeId(item.id);
-    if (item.id !== modeId) setPackageId('');
+    if (item.id !== modeId) {
+      setPackageId('');
+      if (modeId) {
+        setValues({});
+        setLinked(false);
+        setShowCylinder(false);
+      }
+    }
     setDetails(null);
     go(item.id === 'frame-only' ? 2 : 1);
   };
@@ -178,6 +268,7 @@ export function LensSelectionDrawer({
     if (!f) return;
     if (
       !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'].includes(f.type) ||
+      !f.size ||
       f.size > 2 * 1024 * 1024
     ) {
       toast.error('Choose a JPG, PNG, WebP, GIF or PDF up to 2 MB.');
@@ -191,50 +282,53 @@ export function LensSelectionDrawer({
     reader.readAsDataURL(f);
   };
 
-  const fieldKey = (f, eye) => (eye ? eye + ':' + f.key : f.key);
-
-  const validField = (f, value) => {
-    if (value == null || value === '') return !f.required;
+  const needsAxis = (eye) => showCylinder && hasCylinder && Boolean(Number(values[eye + ':cyl']));
+  const required = (f, eye) => f.key === 'sph' || (f.key === 'axis' && needsAxis(eye));
+  const validField = (f, eye) => {
+    const value = values[fieldKey(f, eye)];
+    if (!present(value)) return !required(f, eye);
     if (f.fieldType === 'text') return String(value).length <= 180;
-    const n = Number(value);
-    return (
-      Number.isFinite(n) &&
-      n >= f.min &&
-      n <= f.max &&
-      Math.abs((n - f.min) / f.step - Math.round((n - f.min) / f.step)) < 1e-6
-    );
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(String(value).trim())) return false;
+    return f.options.some((option) => Number(option.value) === Number(value));
   };
+  const missingAxis = eyes.some(
+    (eye) => needsAxis(eye) && !perEye.some((f) => f.key === 'axis' && validField(f, eye))
+  );
+  const hasSphere = perEye.some((f) => f.key === 'sph' && f.fieldType !== 'text');
+  const complete =
+    hasSphere && !missingAxis && fields.every((f) => targets(f).every((eye) => validField(f, eye)));
 
-  const manualValid =
-    fields.some((f) =>
-      (f.scope === 'shared' ? [''] : ['rightEye', 'leftEye']).some(
-        (eye) => String(values[fieldKey(f, eye)] ?? '').trim() !== ''
+  const clean = {};
+  fields.forEach((f) =>
+    targets(f).forEach((eye) => {
+      const key = fieldKey(f, eye);
+      if (present(values[key])) clean[key] = String(values[key]);
+    })
+  );
+  const manualValid = complete;
+  const eligible =
+    open &&
+    step === 2 &&
+    mode &&
+    (frameOnly || pack) &&
+    (!needsPrescription || (method === 'manual' ? complete : !!file?.fileData));
+  const request = eligible
+    ? quoteRequest(
+        product?._id,
+        { baseType: modeId, packageId: pack?.id },
+        needsPrescription
+          ? { method, ...(method === 'manual' ? { values: clean } : {}) }
+          : undefined
       )
-    ) &&
-    fields.every((f) =>
-      (f.scope === 'shared' ? [''] : ['rightEye', 'leftEye']).every((eye) =>
-        validField(f, values[fieldKey(f, eye)])
-      )
-    );
-
-  const ready =
-    Boolean(mode) &&
-    (frameOnly || Boolean(pack)) &&
-    (!needsPrescription || (method === 'manual' ? manualValid : Boolean(file?.fileData)));
-
+    : '';
+  const { quote, error: quoteError, loading: quoting, retry } = useLensQuote(request);
+  const ready = !!quote && !!eligible;
   const finish = () => {
     if (!ready) return;
-    const clean = {};
-    fields.forEach((f) =>
-      (f.scope === 'shared' ? [''] : ['rightEye', 'leftEye']).forEach((eye) => {
-        const key = fieldKey(f, eye);
-        if (values[key] != null && values[key] !== '') clean[key] = String(values[key]);
-      })
-    );
     const prescription = !needsPrescription
       ? undefined
       : method === 'upload'
-        ? { method, ...file }
+        ? { method, fileData: file.fileData, fileName: file.fileName, mimeType: file.mimeType }
         : {
             method,
             values: clean,
@@ -256,10 +350,15 @@ export function LensSelectionDrawer({
         baseType: mode.id,
         label: [mode.label, pack?.name].filter(Boolean).join(' · '),
         subtitle: pack?.description || mode.subtitle || '',
-        price: lensPrice,
+        price: quote.lensPrice,
+        modePrice: quote.modePrice,
+        packagePrice: quote.packagePrice,
+        powerPrice: quote.powerPrice,
+        charges: quote.charges,
         packageId: pack?.id,
       },
       prescription,
+      framePrice: quote.framePrice,
     });
     onClose();
   };
@@ -267,11 +366,21 @@ export function LensSelectionDrawer({
   const renderField = (f, eye) => {
     const key = fieldKey(f, eye);
     const props = {
-      label: f.label,
+      label: eye ? undefined : f.label,
+      'aria-label': eye ? copy[eye] + ' ' + f.label : undefined,
+      disabled: linked && eye === 'leftEye',
+      className: eye ? 'min-w-0 pl-2 pr-7 text-xs sm:pl-3 sm:text-sm' : undefined,
       value: values[key] ?? '',
-      required: f.required,
-      helper: f.helpText,
-      onChange: (e) => setValues((v) => ({ ...v, [key]: e.target.value })),
+      required: required(f, eye),
+      helper: eye ? undefined : f.helpText,
+      onChange: (e) => {
+        const value = e.target.value;
+        setValues((v) => ({
+          ...v,
+          [key]: value,
+          ...(linked && eye ? { [fieldKey(f, 'leftEye')]: value } : {}),
+        }));
+      },
     };
     return (
       <div key={key}>
@@ -288,10 +397,8 @@ export function LensSelectionDrawer({
         ) : (
           <Select
             {...props}
-            options={[
-              { value: '', label: f.placeholder || 'Select ' + f.label },
-              ...powerChoices(f),
-            ]}
+            value={present(props.value) ? String(Number(props.value)) : ''}
+            options={[{ value: '', label: f.placeholder || 'Select ' + f.label }, ...f.options]}
           />
         )}
       </div>
@@ -300,14 +407,41 @@ export function LensSelectionDrawer({
 
   const footer = (
     <div className="space-y-3">
+      {quoting && (
+        <p role="status" className="text-sm text-brand-700">
+          Checking price…
+        </p>
+      )}
+      {quoteError && (
+        <p role="alert" className="text-sm text-error">
+          {quoteError}{' '}
+          <button type="button" className="underline" onClick={retry}>
+            Retry
+          </button>
+        </p>
+      )}
       {general.showRunningTotal && (
-        <div aria-live="polite" className="flex items-center justify-between rounded-xl bg-navy-50/70 p-3 text-sm text-navy-700">
+        <div
+          aria-live="polite"
+          className="flex items-center justify-between rounded-xl bg-navy-50/70 p-3 text-sm text-navy-700"
+        >
           <div>
             <span className="block text-xs uppercase tracking-wider text-navy-500">
-              {copy.frame} {formatPrice(framePrice)} + {copy.lens} {formatPrice(lensPrice)}
+              {copy.frame} {formatPrice(quote?.framePrice ?? framePrice)}
+              {!frameOnly && (
+                <>
+                  {' '}
+                  + {copy.lens} {formatPrice(quote?.packagePrice ?? pack?.price)}
+                </>
+              )}
+              {!!(quote?.modePrice ?? mode?.price) && (
+                <> + Type {formatPrice(quote?.modePrice ?? mode?.price)}</>
+              )}
+              {quote && needsPrescription && <> + Power {formatPrice(quote.powerPrice)}</>}
             </span>
             <span className="text-base font-bold text-navy-900">
-              {copy.total}: {formatPrice(Number(framePrice) + lensPrice)}
+              {quote ? copy.total : 'Base total'}:{' '}
+              {formatPrice(quote?.unitPrice ?? Number(framePrice) + lensPrice)}
             </span>
           </div>
           {pack && (
@@ -357,7 +491,7 @@ export function LensSelectionDrawer({
         className="[&>div:first-child]:justify-center [&>div:first-child>button]:absolute [&>div:first-child>button]:right-5"
         footer={step === 2 ? footer : undefined}
       >
-        <div className="overflow-hidden p-5 sm:p-6">
+        <div className="overflow-hidden p-3 sm:p-6">
           {step > 0 && (
             <button
               aria-label="Back to previous step"
@@ -390,7 +524,9 @@ export function LensSelectionDrawer({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-sm font-bold text-navy-900">{frameName}</p>
-                  <p className="shrink-0 text-sm font-bold text-brand-600">{formatPrice(framePrice)}</p>
+                  <p className="shrink-0 text-sm font-bold text-brand-600">
+                    {formatPrice(framePrice)}
+                  </p>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-navy-500">
                   {frameColor && <span>{frameColor}</span>}
@@ -409,7 +545,11 @@ export function LensSelectionDrawer({
                 aria-current={step === i ? 'step' : undefined}
                 className={cn(
                   'relative pb-3.5 text-center text-xs font-semibold transition-colors',
-                  i === step ? 'text-brand-700 font-bold' : i < step ? 'text-navy-700' : 'text-navy-400'
+                  i === step
+                    ? 'text-brand-700 font-bold'
+                    : i < step
+                      ? 'text-navy-700'
+                      : 'text-navy-400'
                 )}
               >
                 <span
@@ -487,7 +627,9 @@ export function LensSelectionDrawer({
                           </span>
                           <span className="flex-1 min-w-0">
                             <span className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-navy-900 text-base">{item.label}</span>
+                              <span className="font-bold text-navy-900 text-base">
+                                {item.label}
+                              </span>
                               {item.badge && (
                                 <span
                                   className={cn(
@@ -506,10 +648,16 @@ export function LensSelectionDrawer({
                           <span
                             className={cn(
                               'flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors',
-                              isSelected ? 'bg-brand-500 text-white' : 'bg-navy-100 text-navy-400 group-hover:bg-navy-200'
+                              isSelected
+                                ? 'bg-brand-500 text-white'
+                                : 'bg-navy-100 text-navy-400 group-hover:bg-navy-200'
                             )}
                           >
-                            {isSelected ? <FiCheck className="h-4 w-4" /> : <FiChevronRight className="h-4 w-4" />}
+                            {isSelected ? (
+                              <FiCheck className="h-4 w-4" />
+                            ) : (
+                              <FiChevronRight className="h-4 w-4" />
+                            )}
                           </span>
                         </button>
                       );
@@ -625,7 +773,9 @@ export function LensSelectionDrawer({
                               <span
                                 className={cn(
                                   'flex h-9 w-9 items-center justify-center rounded-xl text-sm transition-colors',
-                                  isSelected ? 'bg-brand-500 text-white' : 'bg-navy-100 text-navy-600'
+                                  isSelected
+                                    ? 'bg-brand-500 text-white'
+                                    : 'bg-navy-100 text-navy-600'
                                 )}
                               >
                                 <Icon className="h-5 w-5" />
@@ -650,58 +800,94 @@ export function LensSelectionDrawer({
                     {/* METHOD 1: Enter Power Manually */}
                     {method === 'manual' && (
                       <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold uppercase tracking-wider text-navy-500">
-                            Prescription Grid
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowRxHelp(true)}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
-                          >
-                            <FiHelpCircle className="h-3.5 w-3.5" />
-                            Need help reading your prescription?
-                          </button>
+                        <div className="space-y-3">
+                          <Checkbox
+                            label="I have the same power for both eyes"
+                            checked={linked}
+                            onChange={(e) => toggleLink(e.target.checked)}
+                            description={
+                              linked ? 'Edit the right eye to update both eyes.' : undefined
+                            }
+                          />
+                          {hasCylinder && (
+                            <Checkbox
+                              label="I have cylindrical power"
+                              checked={showCylinder}
+                              onChange={(e) => toggleCylinder(e.target.checked)}
+                            />
+                          )}
                         </div>
-
-                        {['rightEye', 'leftEye'].map((eye, i) => (
-                          <fieldset
-                            key={eye}
-                            className="rounded-2xl border border-navy-100 bg-surface p-4 shadow-xs"
+                        <div className="overflow-hidden rounded-2xl border border-navy-100 bg-surface">
+                          <table
+                            className="w-full table-fixed text-left text-sm"
+                            aria-label="Eye power prescription"
                           >
-                            <legend className="rounded-lg bg-navy-50 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-navy-800">
-                              {i === 0 ? copy.rightEye : copy.leftEye}
-                            </legend>
-                            <div className="mt-2 grid gap-3 sm:grid-cols-3">
-                              {fields
-                                .filter((f) => f.scope !== 'shared')
-                                .map((f) => renderField(f, eye))}
-                            </div>
-                          </fieldset>
-                        ))}
-
-                        {/* Shared Fields (e.g. Pupillary Distance PD) */}
-                        {fields.filter((f) => f.scope === 'shared').length > 0 && (
-                          <div className="rounded-2xl border border-navy-100 bg-surface p-4 shadow-xs">
-                            <div className="mb-2 flex items-center justify-between">
-                              <span className="text-xs font-bold uppercase tracking-wider text-navy-700">
-                                Pupillary Distance (PD)
-                              </span>
-                              <span className="text-[11px] text-navy-400">
-                                Average adult PD is 63 mm
-                              </span>
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-3">
-                              {fields
-                                .filter((f) => f.scope === 'shared')
-                                .map((f) => renderField(f, ''))}
-                            </div>
+                            <thead className="bg-navy-50 text-xs text-navy-700">
+                              <tr>
+                                <th scope="col" className="w-[23%] px-2 py-3 sm:px-4">
+                                  Power
+                                </th>
+                                {eyes.map((eye) => (
+                                  <th
+                                    key={eye}
+                                    scope="col"
+                                    className="px-1 py-3 text-center [overflow-wrap:anywhere]"
+                                  >
+                                    {copy[eye]}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-navy-100">
+                              {perEye.map((f) => (
+                                <tr key={f.key}>
+                                  <th
+                                    scope="row"
+                                    className="px-2 py-2 text-xs font-semibold text-navy-900 [overflow-wrap:anywhere] sm:px-4 sm:text-sm"
+                                  >
+                                    {f.label}
+                                    {eyes.some((eye) => required(f, eye)) && (
+                                      <span className="text-error"> *</span>
+                                    )}
+                                    {f.helpText && (
+                                      <span className="mt-1 block text-xs font-normal text-navy-500">
+                                        {f.helpText}
+                                      </span>
+                                    )}
+                                  </th>
+                                  {eyes.map((eye) => (
+                                    <td key={eye} className="px-1 py-2 align-middle sm:px-2">
+                                      {renderField(f, eye)}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {shared.length > 0 && (
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {shared.map((f) => renderField(f, ''))}
                           </div>
                         )}
-
+                        <button
+                          type="button"
+                          onClick={() => setShowRxHelp(true)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
+                        >
+                          <FiHelpCircle className="h-3.5 w-3.5" /> Need help reading your
+                          prescription?
+                        </button>
                         {!manualValid && (
-                          <p role="status" className="rounded-xl bg-navy-50 p-3 text-center text-xs text-navy-600">
-                            {copy.requiredMessage}
+                          <p
+                            role="status"
+                            className="rounded-xl bg-navy-50 p-3 text-center text-xs text-navy-600"
+                          >
+                            {!hasSphere
+                              ? 'Manual entry is unavailable. Please upload your prescription.'
+                              : missingAxis
+                                ? 'Select a valid Axis for each eye with non-zero CYL.'
+                                : copy.requiredMessage}
                           </p>
                         )}
                       </div>
@@ -771,7 +957,9 @@ export function LensSelectionDrawer({
                         <div className="flex items-start gap-3 rounded-2xl border border-brand-100 bg-brand-50/50 p-3.5">
                           <FiShield className="mt-0.5 h-5 w-5 shrink-0 text-brand-600" />
                           <p className="text-xs leading-relaxed text-navy-700">
-                            <strong>Certified Optometrist Verification:</strong> Our optical specialists review every uploaded doctor slip before precision lens cutting to guarantee 100% optical accuracy.
+                            <strong>Certified Optometrist Verification:</strong> Our optical
+                            specialists review every uploaded doctor slip before precision lens
+                            cutting to guarantee 100% optical accuracy.
                           </p>
                         </div>
                       </div>
@@ -819,33 +1007,45 @@ export function LensSelectionDrawer({
       >
         <div className="space-y-4 text-sm text-navy-700">
           <p className="text-xs text-navy-500">
-            Eye doctors use standard medical terms on prescription slips. Here is a quick guide to reading your values:
+            Eye doctors use standard medical terms on prescription slips. Here is a quick guide to
+            reading your values:
           </p>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <div className="rounded-xl border border-navy-100 p-3 bg-surface">
-              <span className="font-bold text-brand-600 text-xs uppercase tracking-wider">OD (Right Eye)</span>
-              <p className="mt-1 text-xs text-navy-600">Oculus Dexter: Optical correction values for your right eye.</p>
+              <span className="font-bold text-brand-600 text-xs uppercase tracking-wider">
+                OD (Right Eye)
+              </span>
+              <p className="mt-1 text-xs text-navy-600">
+                Oculus Dexter: Optical correction values for your right eye.
+              </p>
             </div>
             <div className="rounded-xl border border-navy-100 p-3 bg-surface">
-              <span className="font-bold text-brand-600 text-xs uppercase tracking-wider">OS (Left Eye)</span>
-              <p className="mt-1 text-xs text-navy-600">Oculus Sinister: Optical correction values for your left eye.</p>
+              <span className="font-bold text-brand-600 text-xs uppercase tracking-wider">
+                OS (Left Eye)
+              </span>
+              <p className="mt-1 text-xs text-navy-600">
+                Oculus Sinister: Optical correction values for your left eye.
+              </p>
             </div>
             <div className="rounded-xl border border-navy-100 p-3 bg-surface">
               <span className="font-bold text-navy-900 text-xs">SPH (Sphere)</span>
               <p className="mt-1 text-xs text-navy-600">
-                Minus (-) indicates nearsightedness (myopia). Plus (+) indicates farsightedness (hyperopia).
+                Minus (-) indicates nearsightedness (myopia). Plus (+) indicates farsightedness
+                (hyperopia).
               </p>
             </div>
             <div className="rounded-xl border border-navy-100 p-3 bg-surface">
               <span className="font-bold text-navy-900 text-xs">CYL (Cylinder) & Axis</span>
               <p className="mt-1 text-xs text-navy-600">
-                Corrects astigmatism. CYL is power; Axis is angle (1° to 180°). Leave blank if not present on your slip.
+                Corrects astigmatism. CYL is power; Axis is angle (1° to 180°). Leave blank if not
+                present on your slip.
               </p>
             </div>
             <div className="rounded-xl border border-navy-100 p-3 bg-surface">
               <span className="font-bold text-navy-900 text-xs">ADD (Add Power)</span>
               <p className="mt-1 text-xs text-navy-600">
-                Magnifying power for reading in bifocal or progressive lenses (typically +0.75 to +3.50).
+                Magnifying power for reading in bifocal or progressive lenses (typically +0.75 to
+                +3.50).
               </p>
             </div>
             <div className="rounded-xl border border-navy-100 p-3 bg-surface">
@@ -856,7 +1056,12 @@ export function LensSelectionDrawer({
             </div>
           </div>
           <div className="rounded-xl bg-brand-50 p-3 text-xs text-brand-800">
-            💡 <em>Tip: If you&apos;re unsure about any number, simply choose <strong>Upload Prescription</strong> and our optometrists will read and verify it for you!</em>
+            💡{' '}
+            <em>
+              Tip: If you&apos;re unsure about any number, simply choose{' '}
+              <strong>Upload Prescription</strong> and our optometrists will read and verify it for
+              you!
+            </em>
           </div>
         </div>
       </Modal>

@@ -1,6 +1,7 @@
+import PowerRanges from './PowerRanges';
 /** Admin editor for the shared frame-lens storefront configuration. */
 import { useEffect, useState } from 'react';
-import { Button, Card, CardBody, Checkbox, Input, Select, Textarea } from '@/components/ui';
+import { Button, Card, CardBody, Checkbox, Input, Select } from '@/components/ui';
 import { useToast } from '@/contexts/ToastContext';
 import { useGetSettingsQuery, useUpdateSettingsMutation } from '@/features/admin/adminApi';
 import { normalizeFrameLenses } from '@/lib/frameLenses';
@@ -29,25 +30,12 @@ const templates = {
     isActive: true,
   },
   packageCategories: { id: '', label: '', isActive: true },
-  packages: {
-    id: '',
-    name: '',
-    description: '',
-    features: [],
-    price: 0,
-    badge: '',
-    categories: [],
-    powerTypes: [],
-    imageUrl: '',
-    isRecommended: false,
-    isActive: true,
-  },
   prescriptionFields: {
     key: '',
     label: '',
-    min: -20,
-    max: 20,
-    step: 0.25,
+    min: '',
+    max: '',
+    step: '',
     scope: 'per-eye',
     required: false,
     isActive: true,
@@ -57,16 +45,28 @@ const templates = {
     helpText: '',
   },
 };
-const titles = ['Power types', 'Lens package categories', 'Lens packages', 'Prescription fields'];
+const titles = {
+  powerTypes: 'Eye Power Types',
+  prescriptionFields: 'Prescription Fields',
+  packageCategories: 'Lens package categories',
+  packages: 'Lens packages',
+};
 
-export default function AdminFrameLensesPage() {
+export default function AdminFrameLensesPage({ eyePower = false }) {
+  const sections = eyePower
+    ? ['powerTypes', 'prescriptionFields']
+    : ['packageCategories', 'packages'];
   const { data, isLoading, isError } = useGetSettingsQuery();
   const [updateSettings, { isLoading: isSaving }] = useUpdateSettingsMutation();
   const [configuration, setConfiguration] = useState(() => clone());
+  const [revision, setRevision] = useState();
   const [dirty, setDirty] = useState(false);
   const toast = useToast();
   useEffect(() => {
-    if (data && !dirty) setConfiguration(clone(data.frameLensConfiguration));
+    if (data && !dirty) {
+      setRevision(data.updatedAt);
+      setConfiguration(clone(data.frameLensConfiguration));
+    }
   }, [data, dirty]);
   const change = (fn) => {
     setDirty(true);
@@ -77,9 +77,22 @@ export default function AdminFrameLensesPage() {
       const next = {
         ...current,
         [group]: current[group].map((item, i) =>
-          i === index ? { ...item, [field]: value } : item
+          i === index
+            ? {
+                ...item,
+                [field]: value,
+                ...(field === 'key' && value === 'sph' ? { scope: 'per-eye', isActive: true } : {}),
+              }
+            : item
         ),
       };
+      if (group === 'powerTypes' && field === 'id') {
+        const old = current[group][index].id;
+        next.prescriptionFields = current.prescriptionFields.map((f) => ({
+          ...f,
+          ranges: f.ranges?.map((r) => (r.powerType === old ? { ...r, powerType: value } : r)),
+        }));
+      }
       if (field === 'id' && (group === 'powerTypes' || group === 'packageCategories')) {
         const old = current[group][index].id,
           ref = group === 'powerTypes' ? 'powerTypes' : 'categories';
@@ -93,7 +106,19 @@ export default function AdminFrameLensesPage() {
       }
       return next;
     });
-  const remove = (group, index) =>
+  const remove = (group, index) => {
+    const item = configuration[group][index];
+    if (
+      group === 'powerTypes' &&
+      [...configuration.packages, ...configuration.prescriptionFields].some(
+        (x) => x.powerTypes?.includes(item.id) || x.ranges?.some((r) => r.powerType === item.id)
+      )
+    ) {
+      toast.error('Reassign linked packages and fields before removing this type.');
+      return;
+    }
+    if (!window.confirm('Remove ' + (item.label || 'this item') + '? Save to apply this change.'))
+      return;
     change((current) => {
       const old = current[group][index].id;
       const next = { ...current, [group]: current[group].filter((_, i) => i !== index) };
@@ -109,12 +134,18 @@ export default function AdminFrameLensesPage() {
       }
       return next;
     });
+  };
   const add = (group) =>
     change((current) => ({
       ...current,
       [group]: [
         ...current[group],
-        { ...templates[group], order: current[group].length, draftKey: crypto.randomUUID() },
+        {
+          ...templates[group],
+          isNew: true,
+          order: current[group].length,
+          draftKey: crypto.randomUUID(),
+        },
       ],
     }));
   const general = (field, value) =>
@@ -125,13 +156,43 @@ export default function AdminFrameLensesPage() {
   const save = async (event) => {
     event.preventDefault();
     const clean = { ...configuration };
+    if (eyePower) {
+      const hasSph = (t) =>
+        configuration.prescriptionFields.some(
+          (f) =>
+            f.key === 'sph' &&
+            f.isActive &&
+            f.scope === 'per-eye' &&
+            f.fieldType !== 'text' &&
+            (!f.powerTypes?.length || f.powerTypes.includes(t.id))
+        );
+      for (const field of configuration.prescriptionFields) {
+        if (field.ranges?.some((r) => [r.min, r.max, r.price].includes('')))
+          return toast.error('Complete all range values for ' + field.label);
+      }
+      const missing = configuration.powerTypes.find((t) => t.requiresPrescription && !hasSph(t));
+      if (missing)
+        return toast.error(
+          'Assign active, numeric, per-eye SPH to ' + missing.label + ' before saving.'
+        );
+    }
     groups.forEach((group) => {
-      clean[group] = configuration[group].map(({ draftKey: _key, ...item }) => item);
+      clean[group] = configuration[group].map(({ draftKey: _key, isNew: _new, ...item }) => item);
     });
+    if (eyePower) {
+      // Preserve the sequence for storefronts that read fields in array order.
+      clean.prescriptionFields.sort((a, b) => a.order - b.order);
+      clean.prescriptionFields.forEach((f) => {
+        f.required = f.key === 'sph';
+      });
+    }
     try {
-      await updateSettings({ frameLensConfiguration: clean }).unwrap();
+      await updateSettings({
+        frameLensConfiguration: clean,
+        frameLensUpdatedAt: revision,
+      }).unwrap();
       setDirty(false);
-      toast.success('Frame lens configuration saved');
+      toast.success(eyePower ? 'Eye power saved' : 'Frame lens configuration saved');
     } catch (error) {
       const fieldErrors = error?.data?.errors || error?.errors;
       let msg =
@@ -142,7 +203,10 @@ export default function AdminFrameLensesPage() {
         msg = fieldErrors
           .map((err) => {
             const field = err.field
-              ? err.field.replace(/^frameLensConfiguration\./, '').split('.').slice(-1)[0]
+              ? err.field
+                  .replace(/^frameLensConfiguration\./, '')
+                  .split('.')
+                  .slice(-1)[0]
               : '';
             return field ? `${field}: ${err.message}` : err.message;
           })
@@ -154,9 +218,17 @@ export default function AdminFrameLensesPage() {
   const field = (group, item, index, name, label, type = 'text', options) => {
     const props = {
       label,
+      disabled:
+        eyePower &&
+        ((['id', 'key'].includes(name) && !item.isNew) || (item.key === 'sph' && name === 'scope')),
       value: item[name] ?? '',
       onChange: (e) =>
-        update(group, index, name, type === 'number' ? Number(e.target.value) : e.target.value),
+        update(
+          group,
+          index,
+          name,
+          type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value
+        ),
     };
     return options ? (
       <Select key={name} {...props} options={options.map((value) => ({ value, label: value }))} />
@@ -166,7 +238,7 @@ export default function AdminFrameLensesPage() {
         {...props}
         type={type}
         step={type === 'number' ? 'any' : undefined}
-        required={['id', 'key', 'label', 'name'].includes(name)}
+        required={(eyePower && type === 'number') || ['id', 'key', 'label', 'name'].includes(name)}
       />
     );
   };
@@ -174,6 +246,7 @@ export default function AdminFrameLensesPage() {
     <Checkbox
       key={name}
       label={label}
+      disabled={item.key === 'sph' && name === 'isActive' && item.isActive}
       checked={item[name] ?? (name === 'isActive' || name === 'autoAdvance')}
       onChange={(e) => update(group, index, name, e.target.checked)}
     />
@@ -186,6 +259,7 @@ export default function AdminFrameLensesPage() {
         {options.map((option) => (
           <Checkbox
             key={option.draftKey}
+            disabled={!option.id}
             label={option.label || option.id || 'Untitled'}
             checked={(item[name] || []).includes(option.id)}
             onChange={(e) =>
@@ -204,20 +278,34 @@ export default function AdminFrameLensesPage() {
     </fieldset>
   );
   if (isLoading) return <p>Loading lens configuration…</p>;
-  if (isError) return <p role="alert">Unable to load lens settings. Reload before editing.</p>;
+  if (isError || !data)
+    return <p role="alert">Unable to load lens settings. Reload before editing.</p>;
   return (
     <div>
-      <h1 className="text-h3 text-navy-900">Lens for frames</h1>
+      <h1 className="text-h3 text-navy-900">{eyePower ? 'Eye Power' : 'Lens for frames'}</h1>
       <p className="mb-6 mt-2 text-sm text-navy-500">
-        Configure the complete Select Lenses experience. Existing saved prices are preserved. Empty
-        compatibility selections apply to all power types.
+        {eyePower
+          ? 'SPH is required for each prescription type. Other fields are optional. Disable referenced types to retire them.'
+          : 'Manage lens categories, packages and drawer settings.'}
       </p>
-      <form onSubmit={save} className="space-y-6">
-        {groups.map((group, g) =>
+      <form
+        onInvalid={(e) => {
+          const parent = e.target.closest('details');
+          if (parent) parent.open = true;
+        }}
+        onSubmit={save}
+        className="space-y-6"
+      >
+        {!eyePower && (
+          <a className="font-semibold text-brand-700" href={ROUTES.adminEyePower}>
+            Manage Eye Power and prescription fields
+          </a>
+        )}
+        {sections.map((group, g) =>
           group === 'packages' ? (
             <Card key={group}>
               <CardBody>
-                <h2 className="text-lg font-semibold">3. Lens packages</h2>
+                <h2 className="text-lg font-semibold">{g + 1}. Lens packages</h2>
                 <p className="my-3 text-sm text-navy-500">
                   Manage package cards, prices, warranty, features and coupons on the dedicated
                   page.
@@ -235,7 +323,7 @@ export default function AdminFrameLensesPage() {
               <CardBody className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-lg font-semibold">
-                    {g + 1}. {titles[g]}
+                    {g + 1}. {titles[group]}
                   </h2>
                   <Button type="button" variant="outline" onClick={() => add(group)}>
                     Add{' '}
@@ -243,27 +331,21 @@ export default function AdminFrameLensesPage() {
                       ? 'power type'
                       : group === 'packageCategories'
                         ? 'category'
-                        : group === 'packages'
-                          ? 'lens package'
-                          : 'field'}
+                        : 'field'}
                   </Button>
                 </div>
                 {configuration[group].map((item, index) => (
-                  <div
+                  <details
+                    open={!eyePower || item.isNew}
                     key={item.draftKey}
-                    className="space-y-4 rounded-xl border border-navy-200 p-4"
+                    className="group rounded-xl border border-navy-200 px-4 py-3 open:space-y-3"
                   >
-                    <div className="flex justify-between">
-                      <h3 className="font-semibold">{item.label || item.name || 'New item'}</h3>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => remove(group, index)}
-                        aria-label={'Remove ' + (item.label || item.name || 'item')}
-                      >
-                        Remove
-                      </Button>
-                    </div>
+                    <summary className="cursor-pointer text-sm font-semibold text-navy-900">
+                      {item.label || 'New item'}
+                      <span className="float-right text-xs font-medium text-brand-700">
+                        {item.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </summary>
                     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                       {field(
                         group,
@@ -272,15 +354,8 @@ export default function AdminFrameLensesPage() {
                         group === 'prescriptionFields' ? 'key' : 'id',
                         group === 'prescriptionFields' ? 'Key' : 'ID'
                       )}
-                      {field(
-                        group,
-                        item,
-                        index,
-                        group === 'packages' ? 'name' : 'label',
-                        'Customer label'
-                      )}
-                      {group !== 'prescriptionFields' &&
-                        field(group, item, index, 'order', 'Display order', 'number')}
+                      {field(group, item, index, 'label', 'Customer label')}
+                      {field(group, item, index, 'order', 'Display order', 'number')}
                       {group === 'powerTypes' && (
                         <>
                           {field(group, item, index, 'subtitle', 'Subtitle')}
@@ -311,13 +386,6 @@ export default function AdminFrameLensesPage() {
                           {field(group, item, index, 'price', 'Additional price (₹)', 'number')}
                         </>
                       )}
-                      {group === 'packages' && (
-                        <>
-                          {field(group, item, index, 'price', 'Price (₹)', 'number')}
-                          {field(group, item, index, 'badge', 'Badge text')}
-                          {field(group, item, index, 'imageUrl', 'Image URL')}
-                        </>
-                      )}
                       {group === 'prescriptionFields' && (
                         <>
                           {field(group, item, index, 'fieldType', 'Field type', 'text', [
@@ -337,68 +405,7 @@ export default function AdminFrameLensesPage() {
                         </>
                       )}
                     </div>
-                    {group === 'packages' && (
-                      <>
-                        <Textarea
-                          label="Description"
-                          value={item.description || ''}
-                          onChange={(e) => update(group, index, 'description', e.target.value)}
-                        />
-                        <fieldset className="space-y-2">
-                          <legend className="text-sm font-semibold">Features</legend>
-                          {(item.features || []).map((feature, i) => (
-                            <div key={i} className="flex gap-2">
-                              <Input
-                                aria-label={'Feature ' + (i + 1)}
-                                value={feature}
-                                required
-                                onChange={(e) =>
-                                  update(
-                                    group,
-                                    index,
-                                    'features',
-                                    item.features.map((f, j) => (j === i ? e.target.value : f))
-                                  )
-                                }
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                aria-label={'Remove feature ' + (i + 1)}
-                                onClick={() =>
-                                  update(
-                                    group,
-                                    index,
-                                    'features',
-                                    item.features.filter((_, j) => i !== j)
-                                  )
-                                }
-                              >
-                                Remove
-                              </Button>
-                            </div>
-                          ))}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() =>
-                              update(group, index, 'features', [...(item.features || []), ''])
-                            }
-                          >
-                            Add feature
-                          </Button>
-                        </fieldset>
-                        {choices(
-                          group,
-                          item,
-                          index,
-                          'categories',
-                          configuration.packageCategories,
-                          'Categories'
-                        )}
-                      </>
-                    )}
-                    {(group === 'packages' || group === 'prescriptionFields') &&
+                    {group === 'prescriptionFields' &&
                       choices(
                         group,
                         item,
@@ -420,86 +427,102 @@ export default function AdminFrameLensesPage() {
                           )}
                         </>
                       )}
-                      {group === 'packages' &&
-                        check(group, item, index, 'isRecommended', 'Recommended')}
-                      {group === 'prescriptionFields' &&
-                        check(group, item, index, 'required', 'Required')}
+
+                      {group === 'prescriptionFields' && (
+                        <span className="text-sm text-navy-500">
+                          {item.key === 'sph' ? 'Required' : 'Optional'}
+                        </span>
+                      )}
+                      {!(item.key === 'sph' && !item.isNew) && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className="ml-auto"
+                          onClick={() => remove(group, index)}
+                          aria-label={'Remove ' + (item.label || 'item')}
+                        >
+                          Remove
+                        </Button>
+                      )}
                     </div>
-                  </div>
+                  </details>
                 ))}
               </CardBody>
             </Card>
           )
         )}
-        <Card>
-          <CardBody className="space-y-4">
-            <h2 className="text-lg font-semibold">5. General lens flow settings</h2>
-            <details className="rounded-xl border border-navy-200 p-4">
-              <summary className="cursor-pointer font-semibold">Drawer interface text</summary>
-              <div className="mt-4 grid gap-3 md:grid-cols-2">
-                {Object.entries(configuration.generalSettings.uiText)
-                  .filter(([name]) => !name.startsWith('later'))
-                  .map(([name, value]) => (
-                    <Input
-                      key={name}
-                      label={name.replace(/([A-Z])/g, ' $1')}
-                      value={value}
-                      required
-                      maxLength={180}
-                      onChange={(e) =>
-                        general('uiText', {
-                          ...configuration.generalSettings.uiText,
-                          [name]: e.target.value,
-                        })
-                      }
-                    />
-                  ))}
-              </div>
-            </details>
-            <div className="grid gap-3 md:grid-cols-2">
-              {[
-                ['drawerTitle', 'Drawer title'],
-                ['learnMoreUrl', 'Learn more URL'],
-                ['ctaText', 'Final button text'],
-                ['noPrescriptionMessage', 'No-prescription message'],
-              ].map(([name, label]) => (
-                <Input
-                  key={name}
-                  label={label}
-                  value={configuration.generalSettings[name]}
-                  required={name !== 'learnMoreUrl'}
-                  onChange={(e) => general(name, e.target.value)}
-                />
-              ))}
-              {configuration.generalSettings.stepLabels.map((label, i) => (
-                <Input
-                  key={i}
-                  label={'Step ' + (i + 1) + ' label'}
-                  required
-                  value={label}
-                  onChange={(e) =>
-                    general(
-                      'stepLabels',
-                      configuration.generalSettings.stepLabels.map((x, j) =>
-                        i === j ? e.target.value : x
+        {eyePower && <PowerRanges configuration={configuration} update={update} />}
+        {!eyePower && (
+          <Card>
+            <CardBody className="space-y-4">
+              <h2 className="text-lg font-semibold">3. General lens flow settings</h2>
+              <details className="rounded-xl border border-navy-200 p-4">
+                <summary className="cursor-pointer font-semibold">Drawer interface text</summary>
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  {Object.entries(configuration.generalSettings.uiText)
+                    .filter(([name]) => !name.startsWith('later'))
+                    .map(([name, value]) => (
+                      <Input
+                        key={name}
+                        label={name.replace(/([A-Z])/g, ' $1')}
+                        value={value}
+                        required
+                        maxLength={180}
+                        onChange={(e) =>
+                          general('uiText', {
+                            ...configuration.generalSettings.uiText,
+                            [name]: e.target.value,
+                          })
+                        }
+                      />
+                    ))}
+                </div>
+              </details>
+              <div className="grid gap-3 md:grid-cols-2">
+                {[
+                  ['drawerTitle', 'Drawer title'],
+                  ['learnMoreUrl', 'Learn more URL'],
+                  ['ctaText', 'Final button text'],
+                  ['noPrescriptionMessage', 'No-prescription message'],
+                ].map(([name, label]) => (
+                  <Input
+                    key={name}
+                    label={label}
+                    value={configuration.generalSettings[name]}
+                    required={name !== 'learnMoreUrl'}
+                    onChange={(e) => general(name, e.target.value)}
+                  />
+                ))}
+                {configuration.generalSettings.stepLabels.map((label, i) => (
+                  <Input
+                    key={i}
+                    label={'Step ' + (i + 1) + ' label'}
+                    required
+                    value={label}
+                    onChange={(e) =>
+                      general(
+                        'stepLabels',
+                        configuration.generalSettings.stepLabels.map((x, j) =>
+                          i === j ? e.target.value : x
+                        )
                       )
-                    )
-                  }
-                />
-              ))}
-            </div>
-            <Checkbox
-              label="Show running total"
-              checked={configuration.generalSettings.showRunningTotal}
-              onChange={(e) => general('showRunningTotal', e.target.checked)}
-            />
-            <p className="text-sm text-navy-500">
-              Power types and package selections advance automatically.
-            </p>
-          </CardBody>
-        </Card>
+                    }
+                  />
+                ))}
+              </div>
+              <Checkbox
+                label="Show running total"
+                checked={configuration.generalSettings.showRunningTotal}
+                onChange={(e) => general('showRunningTotal', e.target.checked)}
+              />
+              <p className="text-sm text-navy-500">
+                Power types and package selections advance automatically.
+              </p>
+            </CardBody>
+          </Card>
+        )}
         <Button type="submit" loading={isSaving}>
-          Save lens configuration
+          {eyePower ? 'Save eye power' : 'Save lens configuration'}
         </Button>
       </form>
     </div>

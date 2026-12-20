@@ -70,7 +70,21 @@ router.get(
   asyncHandler(async (_req, res) => {
     const settings = await settingsService.get();
     res.set('Cache-Control', 'no-store');
-    return sendSuccess(res, { data: settings.frameLensConfiguration });
+    const config = settings.toObject().frameLensConfiguration;
+    config.powerTypes = config.powerTypes.filter((mode) => mode.isActive !== false);
+    const activeIds = new Set(config.powerTypes.map((mode) => mode.id));
+    config.prescriptionFields = config.prescriptionFields.filter(
+      (field) => field.isActive !== false &&
+        (!field.powerTypes?.length || field.powerTypes.some((id) => activeIds.has(id)))
+    );
+    for (const field of config.prescriptionFields) {
+      field.required = field.key === 'sph';
+      field.powerTypes = field.powerTypes.filter((id) => activeIds.has(id));
+      if (field.ranges) {
+        field.ranges = field.ranges.filter((r) => r.isActive !== false && activeIds.has(r.powerType));
+      }
+    }
+    return sendSuccess(res, { data: config });
   })
 );
 

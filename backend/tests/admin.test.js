@@ -74,6 +74,90 @@ describe('Admin APIs', () => {
     expect(invalid.status).toBe(422);
   });
 
+  it('persists type-specific prices, protects references and quotes both eyes', async()=>{
+    const config=structuredClone(DEFAULT_FRAME_LENS_CONFIGURATION);
+    const save=()=>request(app).patch('/api/v1/admin/settings').set(asAdmin()).send({frameLensConfiguration:config});
+    const extra={...config.powerTypes[0],id:'independent',requiresPrescription:false};
+    config.powerTypes.push(extra);
+    const sph=config.prescriptionFields[0];
+    const band=(min,max,price)=>({powerType:'single-vision',min,max,price,isActive:true});
+    sph.ranges=[band(-20,-0.25,100),band(0,20,25)];
+    await request(app).patch('/api/v1/admin/settings').set(asUser()).send({frameLensConfiguration:config}).expect(403);
+    await save().expect(200);
+    extra.isActive=false;
+    sph.ranges[0].price=150;
+    await save().expect(200);
+    const read=await request(app).get('/api/v1/admin/settings').set(asAdmin());
+    expect(read.body.data.frameLensConfiguration.prescriptionFields[0].ranges).toEqual(sph.ranges);
+    const persisted = read.body.data;
+    const submit = () => request(app).patch('/api/v1/admin/settings').set(asAdmin()).send({
+      frameLensUpdatedAt: persisted.updatedAt, frameLensConfiguration: persisted.frameLensConfiguration
+    });
+    await submit().expect(200);
+    await submit().expect(409);
+    const overlap = structuredClone(config);
+    overlap.prescriptionFields[0].ranges[0].max=0;
+    await request(app).patch('/api/v1/admin/settings').set(asAdmin()).send({frameLensConfiguration:overlap}).expect(422);
+    const frame=(await request(app).get('/api/v1/products?category=eyeglasses&inStock=true&limit=1')).body.data[0];
+    const quote=prescription=>request(app).post('/api/v1/products/'+frame._id+'/lens-quote').send({baseType:'single-vision',packageId:'anti-glare',prescription});
+    const rx={method:'manual',values:{'rightEye:sph':'-0.25','leftEye:sph':'0'}};
+    const result=await quote(rx).expect(200);
+    expect(result.body.data).toMatchObject({powerPrice:175,unitPrice:frame.price+175});
+    await quote({method:'manual'}).expect(422);
+    expect((await quote({method:'upload'})).body.data.powerPrice).toBe(0);
+    config.powerTypes.pop();
+    sph.ranges=[];
+    await save().expect(200);
+    await quote(rx).expect(422);
+    config.powerTypes.shift();
+    for(const item of [...config.packages,...config.prescriptionFields])item.powerTypes=item.powerTypes.filter(id=>id!=='single-vision');
+    await save().expect(409);
+  });
+
+  it('keeps inactive settings private and restores the original configuration without changing orders', async () => {
+    const original=(await request(app).get('/api/v1/admin/settings').set(asAdmin())).body.data.frameLensConfiguration;
+    const save=frameLensConfiguration=>request(app).patch('/api/v1/admin/settings').set(asAdmin()).send({frameLensConfiguration});
+    const draft=structuredClone(original);
+    const [mode]=draft.powerTypes;
+    const [sph]=draft.prescriptionFields;
+    for(const id of ['test-distance','test-reading']){
+      draft.powerTypes.push({...mode,id,label:id});
+      sph.powerTypes.push(id);
+      sph.ranges??=[];
+      sph.ranges.push({min:-20,max:0,powerType:id,price:100},{min:0.25,max:20,powerType:id,price:250});
+    }
+    const extra={...draft.prescriptionFields[4],key:'measurement',label:'Measurement',scope:'shared',order:10,powerTypes:['test-distance']};
+    draft.prescriptionFields.push(extra);
+    await save(draft).expect(200);
+    const publicConfig=async()=> (await request(app).get('/api/v1/settings/frame-lenses').expect(200)).body.data;
+    const saved=await publicConfig();
+    expect(saved.powerTypes).toHaveLength(original.powerTypes.length+2);
+    expect(saved.prescriptionFields[0].ranges).toHaveLength(4);
+    expect(saved.prescriptionFields.at(-1)).toMatchObject(extra);
+    expect(saved).not.toHaveProperty('supportEmail');
+    draft.powerTypes.at(-1).isActive=false;
+    extra.isActive=false;
+    draft.packages[0].powerTypes.push('test-reading');
+    await save(draft).expect(200);
+    const hidden=await publicConfig();
+    expect(hidden.powerTypes.some(t=>t.id==='test-reading')).toBe(false);
+    expect(hidden.prescriptionFields.some(f=>f.key==='measurement')).toBe(false);
+    expect(hidden.prescriptionFields[0].ranges).toHaveLength(2);
+    const frame=(await request(app).get('/api/v1/products?category=eyeglasses&inStock=true&limit=1')).body.data[0];
+    await request(app).post('/api/v1/products/'+frame._id+'/lens-quote').send({baseType:'test-reading',packageId:draft.packages[0].id,prescription:{method:'upload'}}).expect(422);
+    draft.powerTypes.at(-1).isActive=true;
+    draft.packages[0].powerTypes.pop();
+    draft.prescriptionFields.pop();
+    // Retire prescription requirements before removing the final SPH associations.
+    for(const type of draft.powerTypes.slice(-2))type.requiresPrescription=false;
+    sph.powerTypes=original.prescriptionFields[0].powerTypes;
+    sph.ranges=[];
+    await save(draft).expect(200);
+    expect((await publicConfig()).powerTypes).toHaveLength(original.powerTypes.length+2);
+    await save(original).expect(200);
+    expect((await publicConfig()).powerTypes).toEqual(original.powerTypes);
+  });
+
   it('blocks non-admin users from admin routes', async () => {
     const res = await request(app).get('/api/v1/admin/analytics/dashboard').set(asUser());
     expect(res.status).toBe(403);

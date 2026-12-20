@@ -180,10 +180,13 @@ export default function OrderDetailsPage() {
                       {item.color && ` · ${item.color}`}
                       {item.lensOption?.label && ` · ${item.lensOption.label}`}
                     </p>
+                    {item.lensOption?.powerPrice > 0 && (
+                      <p className="text-xs text-brand-700">Includes {formatPrice(item.lensOption.powerPrice * item.quantity)} eye power</p>
+                    )}
                     <PrescriptionSummary prescription={item.prescription} />
                   </div>
                   <div className="text-right">
-                    <p className="font-semibold text-navy-900">{formatPrice(item.price * item.quantity)}</p>
+                    <p className="font-semibold text-navy-900">{formatPrice((item.price + (item.lensOption?.price || 0)) * item.quantity)}</p>
                     {canReturn && item.slug && (
                       <button
                         type="button"

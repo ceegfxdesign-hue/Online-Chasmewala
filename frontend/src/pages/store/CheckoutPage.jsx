@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
@@ -18,7 +18,12 @@ import {
   useQuoteOrderMutation,
 } from '@/features/cart/cartApi';
 import { useGetShippingSettingsQuery } from '@/features/settings/settingsApi';
-import { selectCartItems, selectCartSubtotal, selectCoupon, clearCart } from '@/features/cart/cartSlice';
+import {
+  selectCartItems,
+  selectCartSubtotal,
+  selectCoupon,
+  clearCart,
+} from '@/features/cart/cartSlice';
 import { selectIsAuthenticated, selectUser } from '@/features/auth/authSlice';
 import { useToast } from '@/contexts/ToastContext';
 import { formatPrice, extractErrorMessage } from '@/lib/format';
@@ -68,31 +73,88 @@ export default function CheckoutPage() {
   const taxPercent = shippingSettings?.taxPercent ?? 0;
 
   const [mergeCart] = useMergeCartMutation();
-  const [quoteOrder, { data: quoteData }] = useQuoteOrderMutation();
+  const [quoteOrder] = useQuoteOrderMutation();
+  const [review, setReview] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  const [paymentWarning, setPaymentWarning] = useState('');
+  const [accepted, setAccepted] = useState('');
+  const request = useMemo(
+    () => ({ items, deliveryMethod, couponCode: coupon?.code, refresh }),
+    [items, deliveryMethod, coupon?.code, refresh]
+  );
+  const quoteData = review?.request === request ? review.data : null;
+  const quoteError = review?.request === request ? review.error : null;
+  const changed = quoteData?.items.some(
+    (line, i) =>
+      items[i]?.priceChanged ||
+      line.quantity !== items[i]?.quantity ||
+      Math.round(line.unitPrice * 100) !==
+        Math.round((items[i]?.price + (items[i]?.lensOption?.price || 0)) * 100)
+  );
+  const ready =
+    !paymentWarning && !!quoteData?.quoteId && (!changed || accepted === quoteData.quoteId);
   const [createPaymentIntent, { isLoading: preparingPayment }] = useCreatePaymentIntentMutation();
   const [placeOrder, { isLoading: placing }] = usePlaceOrderMutation();
   const isSubmitting = placing || preparingPayment || isProcessing;
 
-  // Authoritatively sync client cart and request pricing quote from the server
+  // Serialize server cart replacements so an older request cannot win a race.
+  const syncedCart = useRef(null);
+  const sync = useRef(Promise.resolve());
   useEffect(() => {
-    if (items.length > 0 && isAuth) {
-      mergeCart(
-        items.map((i) => ({
-          productId: i.productId,
-          variantId: i.variantId,
-          color: i.color,
-          quantity: i.quantity,
-          lensOption: i.lensOption,
-          prescription: i.prescription,
-        }))
-      )
-        .unwrap()
-        .then(() => {
-          quoteOrder({ deliveryMethod, couponCode: coupon?.code }).catch(() => {});
-        })
-        .catch(() => {});
-    }
-  }, [items, isAuth, deliveryMethod, coupon?.code, mergeCart, quoteOrder]);
+    if (!isAuth || !request.items.length) return;
+    let active = true;
+    setAccepted('');
+    sync.current = sync.current.then(async () => {
+      if (!active) return;
+      try {
+        // Changes to delivery and coupon need a fresh quote, not another file upload.
+        const previous = syncedCart.current;
+        if (
+          previous?.items !== request.items ||
+          previous.refresh !== request.refresh ||
+          previous.user !== user?._id
+        ) {
+          const cart = await mergeCart(
+            request.items.map(
+              ({ productId, variantId, color, quantity, lensOption, prescription }) => ({
+                productId,
+                variantId,
+                color,
+                quantity,
+                lensOption,
+                prescription,
+              })
+            )
+          ).unwrap();
+          syncedCart.current = {
+            items: request.items,
+            refresh: request.refresh,
+            user: user?._id,
+            ids: cart.items.map((line) => line._id),
+          };
+        }
+        const { ids } = syncedCart.current;
+        if (!active) return;
+        const data = await quoteOrder({
+          deliveryMethod: request.deliveryMethod,
+          couponCode: request.couponCode,
+        }).unwrap();
+        if (
+          !data.quoteId ||
+          data.items.length !== ids.length ||
+          data.items.some((line, i) => line._id !== ids[i])
+        )
+          throw new Error('Cart changed. Refresh the quote before paying.');
+        if (active) setReview({ request, data });
+      } catch (error) {
+        if (active)
+          setReview({ request, error: error.message || 'Unable to verify cart pricing.' });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [request, isAuth, mergeCart, quoteOrder, user?._id]);
 
   const defaultAddress = user?.addresses?.find((a) => a.isDefault) || user?.addresses?.[0];
   const {
@@ -117,7 +179,7 @@ export default function CheckoutPage() {
   if (!isAuth) return <Navigate to={ROUTES.login} replace state={{ from: ROUTES.checkout }} />;
   if (items.length === 0 && !hadCartItems.current) return <Navigate to={ROUTES.cart} replace />;
 
-  const discount = quoteData?.pricing ? quoteData.pricing.discount : (coupon?.discount || 0);
+  const discount = quoteData?.pricing ? quoteData.pricing.discount : coupon?.discount || 0;
   const calculatedSubtotal = quoteData?.pricing ? quoteData.pricing.subtotal : subtotal;
   const afterDiscount = Math.max(0, calculatedSubtotal - discount);
   const shippingFee =
@@ -128,11 +190,11 @@ export default function CheckoutPage() {
         : afterDiscount >= freeShippingThreshold
           ? 0
           : standardFee;
-  const tax = quoteData?.pricing ? quoteData.pricing.tax : Math.round((afterDiscount * taxPercent) / 100);
+  const tax = quoteData?.pricing
+    ? quoteData.pricing.tax
+    : Math.round((afterDiscount * taxPercent) / 100);
   const total =
-    quoteData?.pricing !== undefined
-      ? quoteData.pricing.total
-      : afterDiscount + shippingFee + tax;
+    quoteData?.pricing !== undefined ? quoteData.pricing.total : afterDiscount + shippingFee + tax;
 
   const handleOrderCompletion = (order) => {
     toast.success('Order placed successfully!');
@@ -141,23 +203,14 @@ export default function CheckoutPage() {
   };
 
   const onSubmit = async (address) => {
+    if (!ready || isSubmitting) return;
+    const quoteId = quoteData.quoteId;
     try {
       setIsProcessing(true);
 
-      // Sync the client cart to the server (source of truth for pricing/stock).
-      await mergeCart(
-        items.map((i) => ({
-          productId: i.productId,
-          variantId: i.variantId,
-          color: i.color,
-          quantity: i.quantity,
-          lensOption: i.lensOption,
-          prescription: i.prescription,
-        }))
-      ).unwrap();
-
       if (paymentMethod === 'cod') {
         const order = await placeOrder({
+          quoteId,
           shippingAddress: { ...address, country: 'India' },
           deliveryMethod,
           couponCode: coupon?.code,
@@ -171,6 +224,7 @@ export default function CheckoutPage() {
 
       // Online payment (Card, UPI, Netbanking): create intent
       const intent = await createPaymentIntent({
+        quoteId,
         deliveryMethod,
         couponCode: coupon?.code,
       }).unwrap();
@@ -178,7 +232,9 @@ export default function CheckoutPage() {
       if (intent.provider === 'razorpay') {
         const loaded = await loadRazorpayScript();
         if (!loaded) {
-          toast.error('Could not load Razorpay checkout. Please check your connection or choose Cash on Delivery.');
+          toast.error(
+            'Could not load Razorpay checkout. Please check your connection or choose Cash on Delivery.'
+          );
           setIsProcessing(false);
           return;
         }
@@ -207,6 +263,7 @@ export default function CheckoutPage() {
             try {
               setIsProcessing(true);
               const order = await placeOrder({
+                quoteId,
                 shippingAddress: { ...address, country: 'India' },
                 deliveryMethod,
                 couponCode: coupon?.code,
@@ -217,9 +274,14 @@ export default function CheckoutPage() {
               handleOrderCompletion(order);
             } catch (err) {
               if (err?.status === 402) {
-                navigate(ROUTES.orderFailed, { state: { reason: err.message || 'Payment verification failed' } });
+                navigate(ROUTES.orderFailed, {
+                  state: { reason: err.message || 'Payment verification failed' },
+                });
               } else {
-                toast.error(extractErrorMessage(err, 'Could not complete your order'));
+                setPaymentWarning(
+                  'Payment confirmation needs review. Check your orders and contact support before paying again. Payment reference ' +
+                    response.razorpay_payment_id
+                );
               }
             } finally {
               setIsProcessing(false);
@@ -242,6 +304,7 @@ export default function CheckoutPage() {
       } else {
         // Mock payment provider fallback (for testing without live credentials)
         const order = await placeOrder({
+          quoteId,
           shippingAddress: { ...address, country: 'India' },
           deliveryMethod,
           couponCode: coupon?.code,
@@ -252,6 +315,7 @@ export default function CheckoutPage() {
         handleOrderCompletion(order);
       }
     } catch (err) {
+      if (err?.status === 409 || err?.status === 422) setRefresh((n) => n + 1);
       setIsProcessing(false);
       if (err?.status === 402) {
         navigate(ROUTES.orderFailed, { state: { reason: err.message } });
@@ -270,7 +334,11 @@ export default function CheckoutPage() {
       <div className="container-page py-8">
         <Breadcrumb
           className="mb-4"
-          items={[{ label: 'Home', to: ROUTES.home }, { label: 'Cart', to: ROUTES.cart }, { label: 'Checkout' }]}
+          items={[
+            { label: 'Home', to: ROUTES.home },
+            { label: 'Cart', to: ROUTES.cart },
+            { label: 'Checkout' },
+          ]}
         />
         <h1 className="mb-6 text-h2 text-navy-900">Checkout</h1>
 
@@ -284,8 +352,17 @@ export default function CheckoutPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input label="Full name" error={errors.fullName?.message} {...field('fullName')} />
                 <Input label="Phone" type="tel" error={errors.phone?.message} {...field('phone')} />
-                <Input containerClassName="sm:col-span-2" label="Address line 1" error={errors.line1?.message} {...field('line1')} />
-                <Input containerClassName="sm:col-span-2" label="Address line 2 (optional)" {...field('line2')} />
+                <Input
+                  containerClassName="sm:col-span-2"
+                  label="Address line 1"
+                  error={errors.line1?.message}
+                  {...field('line1')}
+                />
+                <Input
+                  containerClassName="sm:col-span-2"
+                  label="Address line 2 (optional)"
+                  {...field('line2')}
+                />
                 <Input label="City" error={errors.city?.message} {...field('city')} />
                 <Input label="State" error={errors.state?.message} {...field('state')} />
                 <Input label="Pincode" error={errors.pincode?.message} {...field('pincode')} />
@@ -299,14 +376,26 @@ export default function CheckoutPage() {
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 {[
-                  { value: 'standard', label: 'Standard', desc: '4–7 business days', fee: afterDiscount >= freeShippingThreshold ? 'FREE' : formatPrice(standardFee) },
-                  { value: 'express', label: 'Express', desc: '2–3 business days', fee: formatPrice(expressFee) },
+                  {
+                    value: 'standard',
+                    label: 'Standard',
+                    desc: '4–7 business days',
+                    fee: afterDiscount >= freeShippingThreshold ? 'FREE' : formatPrice(standardFee),
+                  },
+                  {
+                    value: 'express',
+                    label: 'Express',
+                    desc: '2–3 business days',
+                    fee: formatPrice(expressFee),
+                  },
                 ].map((opt) => (
                   <label
                     key={opt.value}
                     className={cn(
                       'flex cursor-pointer items-start justify-between rounded-xl border p-4 transition-colors',
-                      deliveryMethod === opt.value ? 'border-brand-500 bg-brand-50' : 'border-navy-200'
+                      deliveryMethod === opt.value
+                        ? 'border-brand-500 bg-brand-50'
+                        : 'border-navy-200'
                     )}
                   >
                     <Radio
@@ -336,7 +425,11 @@ export default function CheckoutPage() {
                       paymentMethod === m.value ? 'border-brand-500 bg-brand-50' : 'border-navy-200'
                     )}
                   >
-                    <Radio name="payment" checked={paymentMethod === m.value} onChange={() => setPaymentMethod(m.value)} />
+                    <Radio
+                      name="payment"
+                      checked={paymentMethod === m.value}
+                      onChange={() => setPaymentMethod(m.value)}
+                    />
                     <m.icon className="h-5 w-5 text-navy-500" />
                     <span className="text-sm font-medium text-navy-800">{m.label}</span>
                   </label>
@@ -344,7 +437,8 @@ export default function CheckoutPage() {
               </div>
               {paymentMethod !== 'cod' && (
                 <p className="mt-3 flex items-center gap-1.5 text-xs text-navy-400">
-                  <FiLock className="h-3.5 w-3.5" /> Razorpay Test Mode — safe card and UPI payments.
+                  <FiLock className="h-3.5 w-3.5" /> Razorpay Test Mode — safe card and UPI
+                  payments.
                 </p>
               )}
             </section>
@@ -362,7 +456,59 @@ export default function CheckoutPage() {
               freeShippingThreshold={freeShippingThreshold}
               className="sticky top-24"
             >
-              <Button type="submit" fullWidth size="lg" className="mt-5" loading={isSubmitting} leftIcon={<FiLock />}>
+              {paymentWarning && (
+                <p role="alert" className="my-2 text-error">
+                  {paymentWarning}
+                </p>
+              )}
+              {quoteError ? (
+                <div role="alert" className="mt-3 text-sm text-error">
+                  {quoteError}{' '}
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => setRefresh((n) => n + 1)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : !quoteData ? (
+                <p role="status">Checking prices…</p>
+              ) : (
+                <>
+                  {quoteData.items
+                    .filter((line) => line.lensOption?.baseType)
+                    .map((line) => (
+                      <p key={line._id} className="mt-2 text-sm text-navy-600">
+                        {line.product.name} · {line.lensOption.label} × {line.quantity} ·{' '}
+                        {formatPrice(line.lineTotal)}
+                        {line.lensOption.powerPrice > 0 &&
+                          ' (includes ' +
+                            formatPrice(line.lensOption.powerPrice * line.quantity) +
+                            ' eye power)'}
+                      </p>
+                    ))}
+                  {changed && (
+                    <label className="mt-3 flex gap-2 text-sm font-medium">
+                      <input
+                        type="checkbox"
+                        checked={accepted === quoteData.quoteId}
+                        onChange={(e) => setAccepted(e.target.checked ? quoteData.quoteId : '')}
+                      />
+                      I accept the updated cart subtotal of {formatPrice(calculatedSubtotal)}.
+                    </label>
+                  )}
+                </>
+              )}
+              <Button
+                type="submit"
+                disabled={!ready}
+                fullWidth
+                size="lg"
+                className="mt-5"
+                loading={isSubmitting}
+                leftIcon={<FiLock />}
+              >
                 Place Order · {formatPrice(total)}
               </Button>
               <p className="mt-3 text-center text-xs text-navy-400">

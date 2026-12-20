@@ -71,7 +71,7 @@ export default function OrderSuccessPage() {
                       <p className="truncate text-sm font-medium text-navy-900">{item.name}</p>
                       <p className="text-xs text-navy-400">Qty {item.quantity}</p>
                     </div>
-                    <span className="text-sm font-semibold text-navy-900">{formatPrice(item.price * item.quantity)}</span>
+                    <span className="text-sm font-semibold text-navy-900">{formatPrice((item.price + (item.lensOption?.price || 0)) * item.quantity)}</span>
                   </li>
                 ))}
               </ul>

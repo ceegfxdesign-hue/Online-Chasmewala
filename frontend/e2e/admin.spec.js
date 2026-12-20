@@ -24,7 +24,7 @@ test('administrator can open the create and edit dialogs for managed resources',
     { path: '/admin/categories', add: 'Add Category', dialog: 'Add Category' },
     { path: '/admin/brands', add: 'Add Brand', dialog: 'Add Brand' },
     { path: '/admin/coupons', add: 'Add Coupon', dialog: 'Add Coupon' },
-    { path: '/admin/banners', add: 'Add Banner', dialog: 'Add Banner' },
+    { path: '/admin/banners', add: 'Add another banner', dialog: 'Add banner' },
   ];
 
   for (const resource of resources) {

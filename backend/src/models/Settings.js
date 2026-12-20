@@ -150,6 +150,12 @@ const frameLensPrescriptionFieldSchema = new mongoose.Schema(
     min: { type: Number, default: -3 },
     max: { type: Number, default: 3 },
     step: { type: Number, min: 0.01, default: 0.25 },
+    order: Number,
+    ranges: { type: [new mongoose.Schema({
+      powerType: {type:String, required:true}, min: {type:Number,required:true},
+      max: {type:Number,required:true}, price: {type:Number,min:0,required:true},
+      isActive: {type:Boolean,default:true}
+    }, {_id:false})], default:undefined },
     fieldType: String, placeholder: String, helpText: String,
     scope: { type: String, enum: ['per-eye', 'shared'], default: 'per-eye' },
     required: { type: Boolean, default: false },

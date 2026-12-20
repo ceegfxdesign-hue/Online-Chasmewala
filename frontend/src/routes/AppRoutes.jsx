@@ -169,6 +169,7 @@ export function AppRoutes() {
             <Route path="orders" element={<AdminOrdersPage />} />
             <Route path="products" element={<AdminProductsPage />} />
             <Route path="contact-lenses" element={<AdminContactLensesPage />} />
+            <Route path="eye-power" element={<AdminFrameLensesPage eyePower />} />
             <Route path="frame-lenses" element={<AdminFrameLensesPage />} />
             <Route path="lens-packages" element={<AdminLensPackagesPage />} />
             <Route path="navigation" element={<AdminNavigationPage />} />

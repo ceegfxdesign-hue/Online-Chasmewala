@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import reducer, {
   addToCart,
+  refreshLensPrices,
   updateQuantity,
   removeFromCart,
   applyCoupon,
@@ -12,7 +13,14 @@ import reducer, {
 
 const base = { items: [], coupon: null };
 const itemA = { productId: 'a', slug: 'a', name: 'A', price: 1000, quantity: 1 };
-const itemB = { productId: 'b', slug: 'b', name: 'B', price: 500, quantity: 2, lensOption: { type: 'blue-light', price: 300 } };
+const itemB = {
+  productId: 'b',
+  slug: 'b',
+  name: 'B',
+  price: 500,
+  quantity: 2,
+  lensOption: { type: 'blue-light', price: 300 },
+};
 
 describe('cartSlice', () => {
   it('adds a new item', () => {
@@ -60,4 +68,24 @@ describe('cartSlice', () => {
     expect(state.items).toHaveLength(0);
     expect(state.coupon).toBeNull();
   });
+});
+
+it('separates prescriptions and refreshes only the intended unit price', () => {
+  const line = (v) => ({
+    ...itemA,
+    lensOption: { type: 'rx', price: 200 },
+    prescription: { method: 'manual', values: { 'rightEye:sph': v, 'leftEye:sph': v } },
+  });
+  let state = reducer(base, addToCart(line('1')));
+  state = reducer(state, addToCart(line('2')));
+  state = reducer(state, addToCart(line('1')));
+  expect(state.items).toHaveLength(2);
+  const key = cartLineKey(state.items[0]);
+  expect(key).not.toContain('sph');
+  state = reducer(
+    state,
+    refreshLensPrices([{ key, quote: { lensPrice: 250, framePrice: 1000, powerPrice: 50 } }])
+  );
+  expect(state.items[0].priceChanged).toBe(true);
+  expect(selectCartSubtotal({ cart: state })).toBe(3700);
 });

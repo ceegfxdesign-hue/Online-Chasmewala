@@ -13,6 +13,10 @@ const orderItemSchema = new mongoose.Schema(
     price: { type: Number, required: true }, // unit price snapshot
     lensOption: {
       baseType: String,
+      modePrice: Number,
+      packagePrice: Number,
+      powerPrice: Number,
+      charges: { type: [new mongoose.Schema({ key: String, price: Number }, { _id: false })], default: undefined },
       subtitle: String,
       packageId: String,
       type: { type: String },
@@ -84,7 +88,7 @@ const orderSchema = new mongoose.Schema(
     cancelledAt: { type: Date },
     cancelReason: { type: String },
   },
-  { timestamps: true }
+  { timestamps: true, toObject: { flattenMaps: true } }
 );
 
 orderSchema.pre('validate', function setOrderNumber(next) {

@@ -95,7 +95,7 @@ class RazorpayPaymentProvider {
   /**
    * Cryptographically verify Razorpay payment signature.
    */
-  async capture({ orderNumber, method, token, amount, expectedOrderId, currency = 'INR' }) {
+  async capture({ token, amount, expectedOrderId, currency = 'INR' }) {
     if (!token) {
       return { status: 'failed', transactionId: null, provider: 'razorpay', reason: 'Missing payment token' };
     }

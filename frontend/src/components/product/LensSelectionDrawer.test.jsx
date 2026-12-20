@@ -3,7 +3,47 @@ import { describe, it, expect, vi } from 'vitest';
 import { LensSelectionDrawer } from './LensSelectionDrawer';
 import { DEFAULT_FRAME_LENSES, normalizeFrameLenses, powerChoices } from '@/lib/frameLenses';
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ error: vi.fn() }) }));
+const post = vi.hoisted(() => vi.fn());
+vi.mock('@/services/api', () => ({ api: { post } }));
+const response = (powerPrice = 0, packagePrice = 0) => ({
+  data: {
+    data: {
+      framePrice: 2000,
+      modePrice: 0,
+      packagePrice,
+      powerPrice,
+      lensPrice: powerPrice + packagePrice,
+      unitPrice: 2000 + powerPrice + packagePrice,
+      charges: [],
+    },
+  },
+});
+const configured = () => {
+  const config = structuredClone(DEFAULT_FRAME_LENSES);
+  for (const field of config.prescriptionFields.filter((f) =>
+    ['sph', 'cyl', 'add'].includes(f.key)
+  )) {
+    field.ranges = field.powerTypes.map((powerType) => ({
+      min: field.min,
+      max: field.max,
+      price: 0,
+      powerType,
+      isActive: true,
+    }));
+  }
+  return config;
+};
+const select = (label, value) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const openManual = async () => {
+  await click(/With Power/);
+  await click('Select Anti-Glare Premium');
+  await screen.findByRole('table');
+};
 const setup = (configuration, extra = {}) => {
+  post
+    .mockReset()
+    .mockImplementation(async (_, body) => response(0, body.packageId === 'blu-thin' ? 1200 : 0));
   const onComplete = vi.fn(),
     onClose = vi.fn();
   render(
@@ -12,22 +52,27 @@ const setup = (configuration, extra = {}) => {
       onClose={onClose}
       onComplete={onComplete}
       configuration={configuration}
+      product={{ _id: 'frame' }}
       framePrice={2000}
       {...extra}
     />
   );
   return { onComplete, onClose };
 };
-const click = async (name) => fireEvent.click(await screen.findByRole('button', { name }));
+const click = async (name) => {
+  const button = await screen.findByRole('button', { name });
+  if (name === 'Add to Cart') await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+};
 describe('frame lens wizard', () => {
   it('auto advances without Step 1 footer and requires a manual prescription', async () => {
-    const { onComplete, onClose } = setup();
+    const { onComplete, onClose } = setup(configured());
     await click(/With Power/);
     expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
     await click(/High Power/);
     expect(screen.queryByRole('button', { name: /Anti-Glare Premium/ })).not.toBeInTheDocument();
     await click('Select BLU Thin');
-    expect(screen.getByText(/Total:/)).toHaveTextContent('3,200');
+    expect(screen.getByText(/total:/i)).toHaveTextContent('3,200');
 
     await screen.findByRole('button', { name: /Enter power manually/ });
     expect(screen.queryByText(/Submit power later/)).not.toBeInTheDocument();
@@ -50,9 +95,10 @@ describe('frame lens wizard', () => {
     expect(onClose).toHaveBeenCalled();
   });
   it('uses custom fields, validates required values and preserves both eyes', async () => {
-    const config = normalizeFrameLenses();
+    const config = configured();
     config.powerTypes[0].label = 'Custom power';
     config.prescriptionFields = [
+      config.prescriptionFields[0],
       {
         key: 'custom',
         label: 'Custom',
@@ -71,13 +117,110 @@ describe('frame lens wizard', () => {
     await click('Select Anti-Glare Premium');
     await click(/Enter power manually/);
     expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeDisabled();
+    screen
+      .getAllByLabelText(/SPH/)
+      .forEach((field) => fireEvent.change(field, { target: { value: '0' } }));
     const fields = screen.getAllByLabelText(/Custom/);
     fields.forEach((field) => fireEvent.change(field, { target: { value: '0.5' } }));
     await click('Add to Cart');
     expect(onComplete.mock.calls[0][0].prescription.values).toEqual({
+      'rightEye:sph': '0',
+      'leftEye:sph': '0',
       'rightEye:custom': '0.5',
       'leftEye:custom': '0.5',
     });
+  });
+  it('links optional fields, requires Axis and excludes hidden values after unlinking', async () => {
+    const { onComplete } = setup(configured());
+    await openManual();
+    expect(screen.queryByLabelText(/Right Eye.*CYL/)).toBeNull();
+    const submit = screen.getByRole('button', { name: 'Add to Cart' });
+    select(/Right Eye.*SPH/, '-2.5');
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/same power/));
+    expect(screen.getByLabelText(/Left Eye.*SPH/)).toBeDisabled();
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(screen.getByLabelText(/cylindrical power/));
+    await waitFor(() => expect(submit).toBeEnabled());
+    select(/Right Eye.*CYL/, '0');
+    await waitFor(() => expect(submit).toBeEnabled());
+    select(/Right Eye.*CYL/, '-0.25');
+    expect(submit).toBeDisabled();
+    select(/Right Eye.*Axis/, '90');
+    expect(screen.getByLabelText(/Left Eye.*Axis/)).toHaveValue('90');
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(screen.getByLabelText(/same power/));
+    select(/Left Eye.*SPH/, '2.5');
+    select(/Left Eye.*Axis/, '');
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/cylindrical power/));
+    await click('Add to Cart');
+    const rx = onComplete.mock.calls[0][0].prescription;
+    expect(rx.values).toEqual({ 'rightEye:sph': '-2.5', 'leftEye:sph': '2.5' });
+    expect(rx.leftEye).not.toHaveProperty('cyl');
+  }, 15000);
+  it('restores saved values, formats signed choices and retains both drafts', async () => {
+    setup(configured(), {
+      selectedPrescription: {
+        method: 'manual',
+        values: { 'rightEye:sph': '+2.50' },
+        leftEye: { sph: '0.00', cyl: '-0.25', axis: '12' },
+      },
+    });
+    await openManual();
+    expect(screen.getByLabelText(/cylindrical power/)).toBeChecked();
+    expect(screen.getByLabelText(/Left Eye.*Axis/)).toHaveValue('12');
+    expect(screen.getByLabelText(/Right Eye.*SPH/).selectedOptions[0].text).toBe('+2.50');
+    expect(screen.getByLabelText(/Left Eye.*SPH/).selectedOptions[0].text).toBe('0.00');
+    await click(/^Upload prescription/);
+    fireEvent.change(screen.getByLabelText('Upload prescription file'), {
+      target: { files: [new File(['sample'], 'eye.pdf', { type: 'application/pdf' })] },
+    });
+    await screen.findByText('eye.pdf');
+    await click(/Enter power manually/);
+    expect(screen.getByLabelText(/Left Eye.*CYL/)).toHaveValue('-0.25');
+    await click(/^Upload prescription/);
+    expect(screen.getByText('eye.pdf')).toBeInTheDocument();
+  }, 15000);
+  it('uses only the latest server charge when requests resolve out of order', async () => {
+    const config = configured();
+    config.prescriptionFields = config.prescriptionFields.slice(0, 1);
+    const sph = config.prescriptionFields[0];
+    sph.ranges = [
+      { min: -1, max: 0, price: 0, powerType: 'single-vision' },
+      { min: 0.25, max: 1, price: 100, powerType: 'single-vision' },
+    ];
+    setup(config);
+    await openManual();
+    expect(screen.queryByLabelText(/cylindrical power/)).toBeNull();
+    expect(screen.getByLabelText(/Right Eye.*SPH/).options).toHaveLength(10);
+    let release;
+    post
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          })
+      )
+      .mockResolvedValueOnce(response(200));
+    select(/Right Eye.*SPH/, '0.25');
+    select(/Left Eye.*SPH/, '0');
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    select(/Left Eye.*SPH/, '0.25');
+    expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeDisabled();
+    await screen.findByText(/2,200/);
+    release(response(100));
+    await waitFor(() => expect(screen.getByText(/2,200/)).toBeInTheDocument());
+    expect(post.mock.calls[1][1].prescription.values['leftEye:sph']).toBe('0.25');
+  });
+  it('blocks manual submissions without configured SPH prices', async () => {
+    setup();
+    post.mockRejectedValueOnce(new Error('No configured price for sph'));
+    await openManual();
+    select(/Right Eye.*SPH/, '0');
+    select(/Left Eye.*SPH/, '0');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No configured price');
+    expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeDisabled();
   });
   it('allows frame only without a package or prescription', async () => {
     const { onComplete } = setup();
@@ -207,7 +350,9 @@ describe('frame lens wizard', () => {
 
     // If fallback also fails, renders accessible fallback without broken <img>
     fireEvent.error(img);
-    expect(screen.getByRole('img', { name: 'Test Aviator preview unavailable' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Test Aviator preview unavailable' })
+    ).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Test Aviator' })).not.toBeInTheDocument();
 
     // Re-rendering with missing images renders the fallback cleanly
@@ -220,6 +365,8 @@ describe('frame lens wizard', () => {
         frameName="No Image Frame"
       />
     );
-    expect(screen.getByRole('img', { name: 'No Image Frame preview unavailable' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'No Image Frame preview unavailable' })
+    ).toBeInTheDocument();
   });
 });

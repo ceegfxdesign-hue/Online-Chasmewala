@@ -218,6 +218,7 @@ export const updateSettingsSchema = {
         }
       })
       .optional(),
+    frameLensUpdatedAt: z.string().datetime().optional(),
     frameLensConfiguration: frameLensSchema.optional(),
   }),
 };

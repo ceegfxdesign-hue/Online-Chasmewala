@@ -18,7 +18,7 @@ test.describe('Live Storefront Customer Order Flow', () => {
     await page.waitForTimeout(1000);
 
     // 2. Browse products catalog
-    await page.goto('/products');
+    await page.goto('/products?category=eyeglasses&inStock=true');
     await page.waitForLoadState('networkidle');
 
     // If cart drawer is open, close it

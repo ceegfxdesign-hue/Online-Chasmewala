@@ -4,10 +4,10 @@ import { PAYMENT_METHOD } from '../constants/index.js';
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id');
 
 const prescriptionValues = z
-  .record(z.string().regex(/^[a-zA-Z0-9:_-]{1,64}$/), z.string().max(180))
-  .refine((values) => Object.keys(values).length <= 40, 'Too many prescription values');
+  .record(z.string().regex(/^[a-zA-Z0-9:_-]{1,72}$/), z.string().max(180))
+  .refine((values) => Object.keys(values).length <= 48, 'Too many prescription values');
 const prescriptionEyeValues = z
-  .record(z.string().max(24), z.string().max(24))
+  .record(z.string().max(60), z.string().max(180))
   .refine((values) => Object.keys(values).length <= 24, 'Too many eye prescription values');
 
 const manualPrescription = z.object({
@@ -76,6 +76,12 @@ const lensOption = z
   })
   .optional();
 
+export const lensQuoteBody = z.object({
+  baseType:z.string().regex(/^[a-z0-9-]{1,60}$/),
+  packageId:z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),
+  prescription:z.union([manualPrescription,z.object({method:z.enum(['upload','later'])})]).optional()
+}).strict();
+
 export const addCartItemSchema = {
   body: z.object({
     productId: objectId,
@@ -133,6 +139,7 @@ const address = z.object({
 
 export const quoteSchema = {
   body: z.object({
+    quoteId:z.string().length(64).optional(),
     couponCode: z.string().optional(),
     deliveryMethod: z.enum(['standard', 'express']).default('standard'),
   }),
@@ -140,6 +147,7 @@ export const quoteSchema = {
 
 export const createOrderSchema = {
   body: z.object({
+    quoteId:z.string().length(64).optional(),
     shippingAddress: address,
     deliveryMethod: z.enum(['standard', 'express']).default('standard'),
     couponCode: z.string().optional(),

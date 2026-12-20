@@ -2,7 +2,12 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess, sendCreated } from '../utils/ApiResponse.js';
 import { productService } from '../services/product.service.js';
 
+import { cartService } from '../services/cart.service.js';
 export const productController = {
+  lensQuote: asyncHandler(async(req,res)=>{
+    const data=await cartService.lensQuote(req.params.id,req.body);
+    return sendSuccess(res,{data});
+  }),
   list: asyncHandler(async (req, res) => {
     const { data, meta } = await productService.list(req.query);
     return sendSuccess(res, { data, meta });

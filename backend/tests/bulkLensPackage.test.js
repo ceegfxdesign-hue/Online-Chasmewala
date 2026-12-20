@@ -5,6 +5,10 @@ import { seedAll } from '../src/utils/seedData.js';
 import { Settings } from '../src/models/Settings.js';
 
 const app = createApp();
+const framePrescription = {
+  method:'upload',fileName:'eye.pdf',mimeType:'application/pdf',
+  fileData:'data:application/pdf;base64,'+Buffer.from('%PDF-1.4 sample').toString('base64')
+};
 
 async function login(email, password) {
   const res = await request(app).post('/api/v1/auth/login').send({ email, password });
@@ -248,6 +252,7 @@ describe('Lens package product-type assignments & compatibility', () => {
       .send({
         productId: newEye.body.data._id,
         quantity: 1,
+        prescription: framePrescription,
         lensOption: { type: 'single-vision:anti-glare', baseType: 'single-vision', packageId: 'anti-glare' },
       });
     expect(eyeOk.status).toBe(200);
@@ -258,6 +263,7 @@ describe('Lens package product-type assignments & compatibility', () => {
       .send({
         productId: newSun.body.data._id,
         quantity: 1,
+        prescription: framePrescription,
         lensOption: { type: 'single-vision:anti-glare', baseType: 'single-vision', packageId: 'anti-glare' },
       });
     expect(sunBlocked.status).toBe(422);
@@ -278,6 +284,7 @@ describe('Lens package product-type assignments & compatibility', () => {
       .send({
         productId: newAccessory.body.data._id,
         quantity: 1,
+        prescription: framePrescription,
         lensOption: { type: 'single-vision:anti-glare', baseType: 'single-vision', packageId: 'anti-glare' },
       });
     expect(accBlocked.status).toBe(422);
@@ -296,6 +303,7 @@ describe('Lens package product-type assignments & compatibility', () => {
       .send({
         productId: newSun.body.data._id,
         quantity: 1,
+        prescription: framePrescription,
         lensOption: { type: 'single-vision:blu-screen', baseType: 'single-vision', packageId: 'blu-screen', price: 0 },
       });
     expect(sunOk.status).toBe(200);
@@ -331,6 +339,7 @@ describe('Lens package product-type assignments & compatibility', () => {
       .send({
         productId: newEye.body.data._id,
         quantity: 1,
+        prescription: framePrescription,
         lensOption: { type: 'single-vision:blu-screen', baseType: 'single-vision', packageId: 'blu-screen' },
       });
     expect(eyeBlockedAfterDeselect.status).toBe(422);
@@ -347,6 +356,7 @@ describe('Lens package product-type assignments & compatibility', () => {
       .send({
         productId: newEye.body.data._id,
         quantity: 1,
+        prescription: framePrescription,
         lensOption: { type: 'single-vision:blu-screen', baseType: 'single-vision', packageId: 'blu-screen' },
       });
     expect(eyeOverrideOk.status).toBe(200);
@@ -404,6 +414,7 @@ describe('Lens package product-type assignments & compatibility', () => {
       .send({
         productId: eyeProduct._id,
         quantity: 1,
+        prescription: framePrescription,
         lensOption: { type: 'single-vision:anti-glare', baseType: 'single-vision', packageId: 'anti-glare' },
       });
     expect(eyeAllowed.status).toBe(200);

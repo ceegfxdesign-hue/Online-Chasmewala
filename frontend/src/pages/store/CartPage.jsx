@@ -1,3 +1,4 @@
+import {useCartLensPrices} from '@/features/cart/useCartLensPrices';
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
@@ -31,6 +32,7 @@ export default function CartPage() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const items = useSelector(selectCartItems);
+  const validation=useCartLensPrices(items);
   const subtotal = useSelector(selectCartSubtotal);
   const coupon = useSelector(selectCoupon);
   const isAuth = useSelector(selectIsAuthenticated);
@@ -107,6 +109,7 @@ export default function CartPage() {
                             <p className="text-sm text-navy-400">
                               Lens: {item.lensOption.label}
                               {item.lensOption.price > 0 && ` (+${formatPrice(item.lensOption.price)})`}
+                              {item.lensOption.powerPrice>0 && <span className="block text-brand-700">Includes {formatPrice(item.lensOption.powerPrice)} eye power per pair</span>}
                             </p>
                           )}
                         </div>
@@ -180,7 +183,8 @@ export default function CartPage() {
               total={total}
               freeShippingThreshold={freeShippingThreshold}
             >
-              <Button fullWidth size="lg" className="mt-5" rightIcon={<FiArrowRight />} onClick={goToCheckout}>
+              {validation.message && <p role="status" className="mt-3 text-sm">{validation.message}</p>}
+              <Button disabled={validation.blocked} fullWidth size="lg" className="mt-5" rightIcon={<FiArrowRight />} onClick={goToCheckout}>
                 Proceed to Checkout
               </Button>
               <Link to={ROUTES.products} className="mt-3 block text-center text-sm font-medium text-brand-600 hover:text-brand-700">

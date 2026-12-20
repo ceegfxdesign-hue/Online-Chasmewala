@@ -9,7 +9,11 @@ const inr = new Intl.NumberFormat('en-IN', {
 });
 
 /** Format a number as Indian Rupees, e.g. 1299 → "₹1,299". */
-export const formatPrice = (value) => inr.format(Number(value) || 0);
+const inrWithPaise = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR'});
+export const formatPrice = (value) => {
+  const amount = Math.round((Number(value)||0)*100)/100;
+  return (Number.isInteger(amount)?inr:inrWithPaise).format(amount);
+};
 
 /** Compact number, e.g. 12500 → "12.5K". */
 export const formatCompact = (value) =>

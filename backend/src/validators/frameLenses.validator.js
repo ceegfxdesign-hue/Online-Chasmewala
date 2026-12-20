@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LENS_PACKAGE_PRODUCT_TYPES } from '../constants/frameLenses.js';
+import { validateFields } from '../services/frameLensPricing.js';
 const id = z
   .string()
   .regex(/^[a-z0-9-]+$/, 'Use lowercase letters, numbers, and hyphens only (e.g. blu-thin)')
@@ -50,14 +51,20 @@ export const frameLensSchema = z
           warranty: text.optional(),
           mrp: z.number().min(0).optional(),
           couponText: text.optional(),
-          featureIcons: z
-            .array(z.string().trim().min(1).max(12))
-            .max(20)
-            .optional(),
+          featureIcons: z.array(z.string().trim().min(1).max(12)).max(20).optional(),
           videoUrl: url.optional(),
           detailImageUrl: url.optional(),
           comparisonImageUrl: url.optional(),
-          detailFeatures: z.array(z.object({ title: text.min(1), description: z.string().max(1000).optional(), imageUrl: url.optional() })).max(12).optional(),
+          detailFeatures: z
+            .array(
+              z.object({
+                title: text.min(1),
+                description: z.string().max(1000).optional(),
+                imageUrl: url.optional(),
+              })
+            )
+            .max(12)
+            .optional(),
           badge: text.optional(),
           categories: z.array(id).max(24).optional(),
           powerTypes: z.array(id).max(12),
@@ -76,6 +83,20 @@ export const frameLensSchema = z
       .array(
         z.object({
           key: id,
+          order: z.number().int().optional(),
+          ranges: z
+            .array(
+              z
+                .object({
+                  powerType: id,
+                  min: z.number().finite(),
+                  max: z.number().finite(),
+                  price: z.number().finite().nonnegative(),
+                  isActive: z.boolean().default(true),
+                })
+                .strict()
+            )
+            .optional(),
           label: text.min(1),
           min: z.number().min(-200).max(200),
           max: z.number().min(-200).max(200),
@@ -105,7 +126,7 @@ export const frameLensSchema = z
   })
   .superRefine((v, ctx) => {
     const issue = (message) => ctx.addIssue({ code: 'custom', message });
-    for (const group of ['powerTypes', 'packages', 'prescriptionFields', 'packageCategories']) {
+    for (const group of ['powerTypes', 'packages', 'packageCategories']) {
       const ids = (v[group] || []).map((x) => x.id || x.key);
       if (new Set(ids).size !== ids.length) issue('IDs must be unique within ' + group);
     }
@@ -115,7 +136,6 @@ export const frameLensSchema = z
       if (item.powerTypes.some((x) => !modes.has(x))) issue('Unknown compatible power type');
     for (const item of v.packages)
       if (item.categories?.some((x) => !cats.has(x))) issue('Unknown package category');
-    for (const f of v.prescriptionFields)
-      if (f.min > f.max || (f.max - f.min) / f.step > 5000)
-        issue('Invalid field range or more than 5000 choices');
+    validateFields(v, issue);
+    for (const field of v.prescriptionFields) field.required = field.key === 'sph';
   });

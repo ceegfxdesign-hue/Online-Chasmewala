@@ -109,7 +109,7 @@ export default function AdminLensPackagesPage() {
   };
   const persist = async (packages) => {
     try {
-      await updateSettings({ frameLensConfiguration: { ...configuration, packages } }).unwrap();
+      await updateSettings({ frameLensUpdatedAt: data.updatedAt, frameLensConfiguration: { ...configuration, packages } }).unwrap();
       toast.success('Lens packages saved');
       setFormErrors({});
       return true;

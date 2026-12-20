@@ -8,6 +8,7 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://localhost:5173',
+    ...(process.env.EYE_POWER_ISOLATED === '1' && { channel: process.env.E2E_BROWSER_CHANNEL || 'chromium' }),
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },

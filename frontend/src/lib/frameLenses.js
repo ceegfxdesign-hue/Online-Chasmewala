@@ -349,7 +349,9 @@ export const activeSorted = (items) =>
 export const appliesTo = (item, id) => !item.powerTypes?.length || item.powerTypes.includes(id);
 
 export function resolveProductType(product) {
-  const categorySlug = String(product?.category?.slug || '').trim().toLowerCase();
+  const categorySlug = String(product?.category?.slug || '')
+    .trim()
+    .toLowerCase();
   if (categorySlug === 'contact-lenses' || product?.contactLens?.kind) {
     return 'contact-lenses';
   }
@@ -407,11 +409,16 @@ export function powerChoices(field) {
     (max - min) / step > 5000
   )
     return [];
+  const precision = Math.max(
+    2,
+    ...[min, max, step].map((n) => String(n).split('.')[1]?.length || 0)
+  );
+  const signed = step < 1 || ['sph', 'cyl', 'add'].includes(field.key);
   return Array.from({ length: Math.floor((max - min) / step + 1e-8) + 1 }, (_, i) => {
     const value = Number((min + i * step).toFixed(4));
     return {
       value: String(value),
-      label: step < 1 ? (value > 0 ? '+' : '') + value.toFixed(2) : String(value),
+      label: signed ? (value > 0 ? '+' : '') + value.toFixed(precision) : String(value),
     };
   });
 }

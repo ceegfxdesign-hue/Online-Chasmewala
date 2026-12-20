@@ -16,7 +16,9 @@ import {
 } from '../../validators/product.validator.js';
 import { createReviewSchema } from '../../validators/account.validator.js';
 
+import { lensQuoteBody } from '../../validators/shop.validator.js';
 const router = Router();
+router.post('/:id/lens-quote',validate({...idParamSchema,body:lensQuoteBody}),productController.lensQuote);
 
 // ── Public ────────────────────────────────────────────────────────────────
 router.get('/', validate(listProductsSchema), productController.list);

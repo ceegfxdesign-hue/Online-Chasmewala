@@ -36,6 +36,7 @@ export const ROUTES = Object.freeze({
   admin: '/admin',
   adminProducts: '/admin/products',
   adminContactLenses: '/admin/contact-lenses',
+  adminEyePower: '/admin/eye-power',
   adminFrameLenses: '/admin/frame-lenses',
   adminLensPackages: '/admin/lens-packages',
   adminOrders: '/admin/orders',

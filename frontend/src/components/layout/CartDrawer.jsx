@@ -1,3 +1,4 @@
+import {useCartLensPrices} from '@/features/cart/useCartLensPrices';
 import { Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { FiShoppingBag, FiPlus, FiMinus, FiTrash2 } from 'react-icons/fi';
@@ -21,6 +22,7 @@ export function CartDrawer() {
   const dispatch = useDispatch();
   const open = useSelector((s) => s.ui.cartDrawerOpen);
   const items = useSelector(selectCartItems);
+  const validation=useCartLensPrices(items,open);
   const subtotal = useSelector(selectCartSubtotal);
   const close = () => dispatch(closeCartDrawer());
 
@@ -36,11 +38,12 @@ export function CartDrawer() {
               <span className="text-navy-500">Subtotal</span>
               <span className="text-lg font-bold text-navy-900">{formatPrice(subtotal)}</span>
             </div>
+            {validation.message && <p role="status" className="text-sm">{validation.message}</p>}
             <div className="grid grid-cols-2 gap-2">
               <Button as={Link} to={ROUTES.cart} variant="outline" onClick={close}>
                 View Cart
               </Button>
-              <Button as={Link} to={ROUTES.checkout} onClick={close}>
+              <Button as={validation.blocked?undefined:Link} disabled={validation.blocked} to={ROUTES.checkout} onClick={close}>
                 Checkout
               </Button>
             </div>
@@ -79,6 +82,7 @@ export function CartDrawer() {
                   >
                     {item.name}
                   </Link>
+                  {item.lensOption?.powerPrice>0 && <p className="text-xs text-brand-700">Includes {formatPrice(item.lensOption.powerPrice)} eye power per pair</p>}
                   {item.color && <p className="text-xs text-navy-400">{item.color}</p>}
                   <div className="mt-2 flex items-center justify-between">
                     <div className="inline-flex items-center rounded-lg border border-navy-200">

@@ -47,21 +47,6 @@ import { absoluteUrl } from '@/lib/seo';
 import { ROUTES } from '@/constants/routes';
 import { cn } from '@/utils/cn';
 
-/** Build lens options for eligible frame products (eyeglasses and sunglasses). */
-function lensOptionsFor(product, isFrameWithLenses, frameLensConfiguration) {
-  if (!isFrameWithLenses) return [];
-  if (frameLensConfiguration?.powerTypes?.length) return frameLensConfiguration.powerTypes
-    .filter((option) => option.isActive !== false)
-    .map((option) => ({ type: option.id, label: option.label, subtitle: option.subtitle, price: Number(option.price || 0), requiresPrescription: option.requiresPrescription }));
-  if (product.lensOptions?.length) return product.lensOptions;
-  return [
-    { type: 'single-vision', label: 'With Power', subtitle: 'Positive, negative or cylindrical', price: 0 },
-    { type: 'zero-power', label: 'Zero Power', subtitle: 'Screen glasses with no prescription', price: 0 },
-    { type: 'progressive', label: 'Progressive / Bifocals', subtitle: 'Two powers in one lens', price: 1200 },
-    { type: 'frame-only', label: 'Frame Only', subtitle: 'With no lenses', price: 0 },
-  ];
-}
-
 function Spec({ label, value }) {
   if (!value && value !== 0) return null;
   return (
@@ -81,7 +66,8 @@ export default function ProductDetailsPage() {
   const { data: product, isLoading, isError } = useGetProductBySlugQuery(slug);
   const { data: related } = useGetRelatedProductsQuery(slug, { skip: !slug });
   const { data: offers = [] } = useGetOffersQuery();
-  const { data: frameLensConfiguration } = useGetFrameLensConfigurationQuery();
+  const { data: frameLensConfiguration, isError: lensError, isFetching: lensLoading } = useGetFrameLensConfigurationQuery();
+  const lensUnavailable = lensError || lensLoading || !frameLensConfiguration;
   const recentlyViewed = useSelector(selectRecentlyViewed);
   const wishlisted = useSelector((s) => product && s.wishlist.items.some((i) => i.productId === product._id));
 
@@ -114,11 +100,12 @@ export default function ProductDetailsPage() {
   );
   const showFrameLensSelector =
     isEyeglasses || (isSunglasses && applicableFramePackages.length > 0);
-  const lensOptions = useMemo(
-    () => (product ? lensOptionsFor(product, showFrameLensSelector, frameLensConfiguration) : []),
-    [frameLensConfiguration, product, showFrameLensSelector]
-  );
-  const needsLensSelection = isEyeglasses && !lens?.packageId && lens?.baseType !== 'frame-only';
+  const hasLensOptions = normalizedLensConfig.powerTypes.some((mode) => mode.isActive !== false);
+  useEffect(() => {
+    setLens(null);
+    setPrescription(null);
+  }, [frameLensConfiguration]);
+  const needsLensSelection = (lensUnavailable && (isEyeglasses || Boolean(lens))) || isEyeglasses && !lens?.packageId && lens?.baseType !== 'frame-only';
   const featuredOffer = useMemo(() => {
     if (!product) return null;
     const productId = String(product._id);
@@ -182,7 +169,8 @@ export default function ProductDetailsPage() {
   const selectedColourLabel = variant?.color || [variant?.primaryColor, variant?.secondaryColor].filter(Boolean).join(' / ');
   const galleryImages = contactGalleryImages?.length ? contactGalleryImages : (variant?.images?.length ? variant.images : product.images);
   const activeOption = isContactLens ? contactSelection : lens;
-  const unitPrice = product.price + (activeOption?.price || 0);
+  const currentFramePrice = lens?.framePrice ?? product.price;
+  const unitPrice = currentFramePrice + (activeOption?.price || 0);
   const outOfStock = product.stock === 0;
 
   const buildCartItem = () => ({
@@ -190,7 +178,7 @@ export default function ProductDetailsPage() {
     slug: product.slug,
     name: product.name,
     image: galleryImages?.[0],
-    price: product.price,
+    price: currentFramePrice,
     color: variant?.color,
     variantId: variant?._id,
     lensOption: activeOption || undefined,
@@ -375,42 +363,6 @@ export default function ProductDetailsPage() {
               </div>
             )}
 
-            {/* Lens choices are presented in the guided Select lenses drawer. */}
-            {false && lensOptions.length > 0 && (
-              <div className="mt-6">
-                <p className="mb-2 text-sm font-semibold text-navy-900">Product type</p>
-                <div className="flex flex-wrap gap-2">
-                  {lensOptions.map((opt) => (
-                    <button
-                      key={opt.type}
-                      type="button"
-                      onClick={() => {
-                        const selected = lens?.baseType === opt.type || lens?.type === opt.type;
-                        setLens(selected ? null : opt);
-                        setPrescription(null);
-                      }}
-                      className={cn(
-                        'min-w-[132px] rounded-xl border px-3 py-2.5 text-left text-sm transition-colors',
-                        lens?.baseType === opt.type || lens?.type === opt.type
-                          ? 'border-brand-500 bg-brand-50 text-brand-700'
-                          : 'border-navy-200 text-navy-600 hover:border-navy-300'
-                      )}
-                    >
-                      <span className="block font-semibold">{opt.label}</span>
-                      <span className="mt-0.5 block text-xs text-navy-400">
-                        {opt.subtitle ? `${opt.subtitle}${opt.price > 0 ? ` · Add ${formatPrice(opt.price)}` : ''}` : (opt.price > 0 ? `Add ${formatPrice(opt.price)}` : 'Included with frame')}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                {lens && (
-                  <Button className="mt-3" variant="secondary" onClick={() => setLensDrawerOpen(true)}>
-                    {lens.packageId ? 'Edit lenses' : 'Select lenses'}
-                  </Button>
-                )}
-              </div>
-            )}
-
             {isContactLens && (
               <ContactLensConfigurator
                 product={product}
@@ -472,17 +424,17 @@ export default function ProductDetailsPage() {
               </div>
             </div>}
 
-            {showFrameLensSelector && lensOptions.length > 0 && (
+            {showFrameLensSelector && hasLensOptions && (
               <div className="mt-6 border-t border-navy-100 pt-5">
                 {lens && (isSunglasses || !needsLensSelection) && (
                   <p className="mb-3 text-sm text-navy-600">
                     Selected: <span className="font-semibold text-navy-900">{lens.label}</span>
                   </p>
                 )}
-                <Button fullWidth size="lg" className="rounded-xl bg-navy-900 text-white hover:bg-navy-800" onClick={() => setLensDrawerOpen(true)}>
-                  {lens ? 'Edit Lenses' : 'Select Lenses'}
+                <Button fullWidth size="lg" className="rounded-xl bg-navy-900 text-white hover:bg-navy-800" disabled={lensUnavailable} onClick={() => setLensDrawerOpen(true)}>
+                  {lensLoading ? 'Loading lenses…' : lens ? 'Edit Lenses' : 'Select Lenses'}
                 </Button>
-                {needsLensSelection && <p className="mt-2 text-center text-xs text-navy-500">Select a lens option to enable Add to Cart and Buy Now.</p>}
+                {lensUnavailable && !lensLoading ? <p role="alert" className="mt-2 text-sm text-error">Lens options are unavailable. Please refresh to try again.</p> : needsLensSelection && <p className="mt-2 text-center text-xs text-navy-500">Select a lens option to enable Add to Cart and Buy Now.</p>}
               </div>
             )}
 
@@ -568,7 +520,7 @@ export default function ProductDetailsPage() {
       )}
 
       <LensSelectionDrawer
-        open={lensDrawerOpen}
+        open={lensDrawerOpen && !lensUnavailable}
         onClose={() => setLensDrawerOpen(false)}
         configuration={frameLensConfiguration}
         productType={productType || 'eyeglasses'}
@@ -583,8 +535,8 @@ export default function ProductDetailsPage() {
         frameShape={product.frameShape}
         selectedPrescription={prescription}
         selectedOption={lens}
-        onComplete={({ lensOption, prescription: selectedPrescription }) => {
-          setLens(lensOption);
+        onComplete={({ lensOption, prescription: selectedPrescription,framePrice }) => {
+          setLens({...lensOption,framePrice});
           setPrescription(selectedPrescription || null);
         }}
       />
