@@ -18,7 +18,10 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     await expect(tab).toHaveURL(baseURL + '/');
   }
   await login(page, 'admin', 'Admin@123');
-  await page.goto('/admin/eye-power');
+  await page.goto('/admin');
+  await page.getByRole('navigation', { name: 'Admin', exact: true })
+    .getByRole('link', { name: 'Eye Power', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/eye-power$/);
   await expect(page.getByRole('heading', { name: 'Eye Power', exact: true })).toBeVisible();
   const save = async (status = 200) => {
     const response = page.waitForResponse(

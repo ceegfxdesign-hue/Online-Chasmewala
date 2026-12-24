@@ -16,6 +16,9 @@ export const bootstrapAuth = createAsyncThunk('auth/bootstrap', async (_, { reje
   } catch {
     return rejectWithValue(null);
   }
+}, {
+  // Strict Mode replays startup effects. Only one request may rotate the refresh cookie.
+  condition: (_, { getState }) => getState().auth.status === 'idle',
 });
 
 export const login = createAsyncThunk('auth/login', async (credentials, { rejectWithValue }) => {
