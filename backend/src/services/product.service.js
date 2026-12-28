@@ -16,6 +16,16 @@ import { ApiError } from '../utils/ApiError.js';
 import { getPagination, buildMeta } from '../utils/pagination.js';
 import { buildSearchRegex } from '../utils/adminQuery.js';
 
+// Only custom arrays with 1–23 entries have room for another package.
+// Indexed checks avoid evaluating $size on malformed legacy records.
+function expandablePackageList(packageId) {
+  return {
+    availableLensPackages: { $type: 'array', $ne: packageId },
+    'availableLensPackages.0': { $exists: true },
+    'availableLensPackages.23': { $exists: false },
+  };
+}
+
 const SORT_MAP = {
   newest: { createdAt: -1, _id: 1 },
   'price-asc': { price: 1, _id: 1 },
@@ -446,9 +456,6 @@ export const productService = {
     }
 
     const previousProductTypes = getPackageEnabledProductTypes(packages[packIndex]);
-    packages[packIndex].enabledProductTypes = nextTypes;
-    settings.markModified('frameLensConfiguration');
-    await settings.save();
 
     let eligibleCount = 0;
     let targetedCount = 0;
@@ -484,9 +491,7 @@ export const productService = {
 
         const customListFilter = {
           ...eligibleFilter,
-          'availableLensPackages.0': { $exists: true },
-          availableLensPackages: { $ne: packageId },
-          $expr: { $lt: [{ $size: '$availableLensPackages' }, 24] },
+          ...expandablePackageList(packageId),
         };
         const result = await productRepository.updateMany(customListFilter, {
           $addToSet: { availableLensPackages: packageId },
@@ -495,6 +500,12 @@ export const productService = {
         updatedCount += result.modifiedCount || 0;
       }
     }
+
+    const saved = await settingsRepository.updateOne(
+      { _id: settings._id, 'frameLensConfiguration.packages.id': packageId },
+      { $set: { 'frameLensConfiguration.packages.$.enabledProductTypes': nextTypes } }
+    );
+    if (!saved) throw ApiError.conflict('Lens package changed. Reload before applying.');
 
     return {
       packageId,
@@ -514,9 +525,7 @@ export const productService = {
     ).lean();
     const filter = {
       'contactLens.kind': { $nin: ['clear', 'color', 'solution', 'accessory'] },
-      'availableLensPackages.0': { $exists: true },
-      availableLensPackages: { $ne: packageId },
-      $expr: { $lt: [{ $size: '$availableLensPackages' }, 24] },
+      ...expandablePackageList(packageId),
     };
     if (contactCategory?._id) {
       filter.category = { $ne: contactCategory._id };

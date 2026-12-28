@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { seedAll } from '../src/utils/seedData.js';
 import { Settings } from '../src/models/Settings.js';
+import { Category, Product } from '../src/models/index.js';
 
 const app = createApp();
 const framePrescription = {
@@ -30,6 +31,50 @@ const shippingAddress = {
 describe('Lens package product-type assignments & compatibility', () => {
   beforeEach(async () => {
     await seedAll();
+  });
+
+  it('skips malformed, unrestricted and full lists without rewriting other settings', async () => {
+    const token = await adminToken();
+    const settings = await Settings.getSingleton();
+    const packageId = 'anti-glare';
+    const productTypes = ['eyeglasses', 'contact-lenses'];
+    const path = 'frameLensConfiguration.prescriptionFields.0.ranges';
+    const range = { powerType: 'single-vision', packageId, min: -20, max: 20, price: 50, isActive: true };
+    await Settings.collection.updateOne({ _id: settings._id }, { $set: { [path]: [range] } });
+    const expected = (await Settings.findById(settings._id).lean()).frameLensConfiguration;
+    expected.packages.find((p) => p.id === packageId).enabledProductTypes = productTypes;
+    const full = Array.from({ length: 24 }, (_, i) => 'other-' + i);
+    const protectedIds = [];
+    const customIds = [];
+    for (const slug of productTypes) {
+      const category = await Category.findOne({ slug });
+      const base = { category: category._id };
+      if (slug === 'contact-lenses') base.contactLens = { kind: 'clear' };
+      for (const value of [undefined, null, 'old', { 0: 'old' }, [], full, [packageId]]) {
+        const doc = value === undefined ? base : { ...base, availableLensPackages: value };
+        const sku = 'protected-' + protectedIds.length;
+        const result = await Product.collection.insertOne({ ...doc, sku, slug: sku });
+        protectedIds.push(result.insertedId);
+      }
+      const sku = 'custom-' + slug;
+      const custom = await Product.collection.insertOne({
+        ...base, sku, slug: sku, availableLensPackages: full.slice(1),
+      });
+      customIds.push(custom.insertedId);
+    }
+    const protectedDocs = () =>
+      Product.collection.find({ _id: { $in: protectedIds } }).sort({ _id: 1 }).toArray();
+    const before = await protectedDocs();
+    const apply = (body) => request(app).post('/api/v1/products/admin/enable-lens-package')
+      .set('Authorization', `Bearer ${token}`).send(body).expect(200);
+    await apply({ packageId, productTypes });
+    for (const _id of customIds)
+      expect((await Product.collection.findOne({ _id })).availableLensPackages)
+        .toEqual([...full.slice(1), packageId]);
+    expect((await apply({ packageId, productTypes })).body.data.updatedCount).toBe(0);
+    await apply({ packageId });
+    expect(await protectedDocs()).toEqual(before);
+    expect((await Settings.findById(settings._id).lean()).frameLensConfiguration).toEqual(expected);
   });
 
   it('rejects non-admin users', async () => {
