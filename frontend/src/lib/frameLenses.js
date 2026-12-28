@@ -348,6 +348,12 @@ export const activeSorted = (items) =>
     .sort((a, b) => (a.order || 0) - (b.order || 0));
 export const appliesTo = (item, id) => !item.powerTypes?.length || item.powerTypes.includes(id);
 
+export function powerRangesFor(field, powerType, packageId) {
+  const bands = (field?.ranges || []).filter((r) => r.powerType === powerType);
+  const specific = bands.filter((r) => r.packageId === packageId);
+  return specific.length ? specific : bands.filter((r) => !r.packageId);
+}
+
 export function resolveProductType(product) {
   const categorySlug = String(product?.category?.slug || '')
     .trim()

@@ -4,6 +4,33 @@ import { frameLensSchema } from '../src/validators/frameLenses.validator.js';
 import { pricePrescription } from '../src/services/frameLensPricing.js';
 
 const band = (min, max, price = 2) => ({ min, max, price, powerType: 'progressive' });
+it('isolates package coverage and only inherits unscoped legacy prices', () => {
+  const c = structuredClone(DEFAULT_FRAME_LENS_CONFIGURATION);
+  const mode = c.powerTypes.find((t) => t.id === 'progressive');
+  const [a, b] = c.packages;
+  const [sph] = c.prescriptionFields;
+  const rx = { method: 'manual', values: { 'rightEye:sph': '-1', 'leftEye:sph': '1' } };
+  const quote = (pack) => pricePrescription(c, mode, rx, pack.id).powerPrice;
+  sph.ranges = [{ ...band(-20, 20, 15), packageId: a.id }];
+  expect(quote(a)).toBe(30);
+  expect(() => quote(b)).toThrow(/No configured price/);
+  sph.ranges.push(band(-20, 20, 10));
+  expect(quote(b)).toBe(20);
+  expect(quote(a)).toBe(30);
+  const valid = () => frameLensSchema.safeParse(c).success;
+  sph.ranges.push({ ...band(-20, 0), packageId: b.id });
+  expect(valid()).toBe(false);
+  expect(() => quote(b)).toThrow(/No configured price/);
+  sph.ranges.push({ ...band(0.25, 20), packageId: b.id });
+  expect(valid()).toBe(true);
+  expect(quote(b)).toBe(4);
+  b.powerTypes = ['single-vision'];
+  expect(valid()).toBe(false);
+  b.powerTypes = [];
+  expect(valid()).toBe(true);
+  sph.ranges[0].packageId = 'missing';
+  expect(valid()).toBe(false);
+});
 it('supports exact decimal boundaries, identical eyes, and independent fields', () => {
   const c = structuredClone(DEFAULT_FRAME_LENS_CONFIGURATION);
   const mode = c.powerTypes.find((t) => t.id === 'progressive');

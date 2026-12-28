@@ -89,6 +89,7 @@ export const frameLensSchema = z
               z
                 .object({
                   powerType: id,
+                  packageId: id.optional(),
                   min: z.number().finite(),
                   max: z.number().finite(),
                   price: z.number().finite().nonnegative(),

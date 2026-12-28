@@ -209,7 +209,7 @@ async function priceLine(product, input, rx, config, {preview = false, stored = 
     throw ApiError.unprocessable('Enter your prescription or upload the file.');
   if (!preview && rx?.method === 'upload' && (!rx.fileData || !rx.mimeType))
     throw ApiError.unprocessable('Upload the complete prescription file');
-  const { values, ...pricing } = pricePrescription(config, mode, rx);
+  const { values, ...pricing } = pricePrescription(config, mode, rx, option.packageId);
   const lensOption = {
     ...option,
     ...pricing,

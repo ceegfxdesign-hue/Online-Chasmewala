@@ -38,6 +38,14 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     for (const [key, value] of Object.entries({ min, max, price }))
       await page.getByLabel('Range ' + i + ' ' + key).fill(String(value));
   };
+  const lens = page.getByLabel('Lens Package', { exact: true });
+  await expect(lens).toBeVisible();
+  await expect(lens).toHaveValue('anti-glare');
+  await lens.selectOption('blu-screen');
+  await range(1, -20, 0, 45);
+  await range(2, 0.25, 20, 90);
+  await lens.selectOption('anti-glare');
+  await expect(page.getByLabel('Range 1 price')).toHaveCount(0);
   await range(1, -20, 0, 110);
   await range(2, 0, 20, 220);
   await save(422);
@@ -56,6 +64,13 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
   await type.getByLabel(/Customer label/).fill('Distance E2E');
   await save();
   await expect(page.getByLabel('Range 1 price')).toHaveValue('125');
+  const checkSecondPackage = async () => {
+    await lens.selectOption('blu-screen');
+    await expect(page.getByLabel('Range 1 price')).toHaveValue('45');
+    await expect(page.getByLabel('Range 2 price')).toHaveValue('90');
+    await lens.selectOption('anti-glare');
+  };
+  await checkSecondPackage();
   const customer = await browser.newPage({ baseURL });
   try {
     await login(customer, 'demo', 'Demo@123');
@@ -67,8 +82,15 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     await customer.goto('/product/' + frame.slug);
     await button(customer, 'Select Lenses').click();
     await customer.getByRole('button', { name: /Distance E2E/ }).click();
-    await button(customer, 'Select Anti-Glare Premium').click();
     const dialog = customer.getByRole('dialog');
+    await button(customer, 'Select BLU Screen Protection').click();
+    await dialog.getByLabel(/Right Eye.*SPH/).selectOption('-20');
+    await dialog.getByLabel(/Left Eye.*SPH/).selectOption('20');
+    await expect(dialog.getByText(/Power ₹135/)).toBeVisible();
+    await customer.reload();
+    await button(customer, 'Select Lenses').click();
+    await customer.getByRole('button', { name: /Distance E2E/ }).click();
+    await button(customer, 'Select Anti-Glare Premium').click();
     const submit = button(dialog, 'Add to Cart');
     await expect(submit).toBeDisabled();
     await expect(
@@ -79,6 +101,7 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     await expect(dialog.getByText(/Power ₹250/)).toBeVisible();
     await dialog.getByText('I have the same power for both eyes').click();
     await dialog.getByLabel(/Left Eye.*SPH/).selectOption('20');
+    await expect(dialog.getByText(/Power ₹345/)).toBeVisible();
     await dialog.getByText('I have cylindrical power').click();
     await dialog.getByLabel(/Right Eye.*CYL/).selectOption('-1');
     await expect(submit).toBeDisabled();
@@ -124,6 +147,7 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     await save();
     await expect(page.getByLabel('Range 1 max')).toHaveValue('20');
     await expect(page.getByLabel('Range 2 price')).toHaveCount(0);
+    await checkSecondPackage();
     await customer.reload();
     await expect(customer.getByText(/Includes ₹380 eye power/)).toBeVisible();
     await customer.goto('/admin/eye-power');

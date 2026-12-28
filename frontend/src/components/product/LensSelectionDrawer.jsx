@@ -23,6 +23,7 @@ import {
   activeSorted,
   appliesTo,
   powerChoices,
+  powerRangesFor,
   isPackageAllowedForProduct,
 } from '@/lib/frameLenses';
 import { getOptimizedImageUrl } from '@/lib/images';
@@ -171,8 +172,8 @@ export function LensSelectionDrawer({
       activeSorted(config.prescriptionFields)
         .filter((f) => appliesTo(f, modeId))
         .map((f) => {
-          const ranges = (f.ranges || []).filter(
-            (r) => r.powerType === modeId && r.isActive !== false
+          const ranges = powerRangesFor(f, modeId, pack?.id).filter(
+            (r) => r.isActive !== false
           );
           const options =
             f.fieldType === 'text'
@@ -184,7 +185,7 @@ export function LensSelectionDrawer({
                 );
           return { ...f, ranges, options };
         }),
-    [config, modeId]
+    [config, modeId, pack?.id]
   );
   const hasCylinder = applicable.some((f) => f.key === 'cyl');
   const fields = applicable.filter((f) => !cylindrical(f) || (hasCylinder && showCylinder));

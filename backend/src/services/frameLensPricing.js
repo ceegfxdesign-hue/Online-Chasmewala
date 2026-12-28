@@ -34,9 +34,13 @@ export function validateFields(config, issue) {
     if (f.fieldType === 'text' && (f.ranges?.length || powerKeys.includes(f.key)))
       issue(f.key + ' must be numeric');
     const seen = new Set();
-    const byType = new Map();
+    const groups = new Map();
     for (const r of f.ranges || []) {
-      const label = f.key + ' / ' + r.powerType;
+      const label = [f.key, r.powerType, r.packageId].filter(Boolean).join(' / ');
+      if (r.packageId && !config.packages.some(
+        (pack) => pack.id === r.packageId && applies(pack, r.powerType)
+      ))
+        issue(label + ' needs a compatible lens package');
       if (
         !modes.some((m) => m.id === r.powerType && m.requiresPrescription) ||
         !applies(f, r.powerType)
@@ -49,20 +53,20 @@ export function validateFields(config, issue) {
         issue(label + ' range must match field bounds and increment');
       if (!(ticks(r.price, 2) >= 0))
         issue(label + ' needs a nonnegative price with at most two decimals');
-      const key = [r.powerType, lo, hi].join(':');
+      const key = [label, lo, hi].join(':');
       if (seen.has(key)) issue(label + ' has a duplicate range');
       seen.add(key);
-      if (!byType.has(r.powerType)) byType.set(r.powerType, []);
-      if (r.isActive !== false) byType.get(r.powerType).push({ lo, hi });
+      if (!groups.has(label)) groups.set(label, []);
+      if (r.isActive !== false) groups.get(label).push({ lo, hi });
     }
-    for (const [id, bands] of byType) {
+    for (const [label, bands] of groups) {
       let next = min;
       for (const { lo, hi } of bands.sort((a, b) => a.lo - b.lo)) {
-        if (lo < next) issue(f.key + ' / ' + id + ' has overlapping active ranges');
-        if (lo > next) issue(f.key + ' / ' + id + ' has a gap in coverage');
+        if (lo < next) issue(label + ' has overlapping active ranges');
+        if (lo > next) issue(label + ' has a gap in coverage');
         next = hi + step;
       }
-      if (next !== max + step) issue(f.key + ' / ' + id + ' requires complete active coverage');
+      if (next !== max + step) issue(label + ' requires complete active coverage');
     }
   }
   for (const mode of modes) {
@@ -76,11 +80,11 @@ export function validateFields(config, issue) {
   }
 }
 
-export function findPowerRange(field, id, value) {
+function findPowerRange(field, ranges, value) {
   const n = ticks(value);
   if (!supported(field, n)) throw ApiError.unprocessable('Unsupported ' + field.key + ' value');
-  const range = field.ranges?.find(
-    (r) => r.powerType === id && r.isActive !== false && ticks(r.min) <= n && n <= ticks(r.max)
+  const range = ranges.find(
+    (r) => r.isActive !== false && ticks(r.min) <= n && n <= ticks(r.max)
   );
   if (!range) throw ApiError.unprocessable('No configured price for ' + field.key);
   return range;
@@ -120,7 +124,7 @@ export function validatePrescription(config, mode, rx) {
   return entries;
 }
 
-export function pricePrescription(config, mode, rx) {
+export function pricePrescription(config, mode, rx, packageId) {
   if (!mode.requiresPrescription || ['upload', 'later'].includes(rx?.method))
     return { charges: [], powerPrice: 0 };
   if (rx?.method !== 'manual') throw ApiError.unprocessable('Prescription required');
@@ -128,9 +132,12 @@ export function pricePrescription(config, mode, rx) {
   let total = 0;
   const entries = validatePrescription(config, mode, rx);
   for (const { key, field, value } of entries) {
-    if (!powerKeys.includes(field.key) && !field.ranges?.some((r) => r.powerType === mode.id))
-      continue;
-    const { price } = findPowerRange(field, mode.id, value);
+    const bands = (field.ranges || []).filter((r) => r.powerType === mode.id);
+    const specific = bands.filter((r) => r.packageId === packageId);
+    // Legacy shared bands apply only when the entire package override is absent.
+    const ranges = specific.length ? specific : bands.filter((r) => !r.packageId);
+    if (!powerKeys.includes(field.key) && !ranges.length) continue;
+    const { price } = findPowerRange(field, ranges, value);
     total += ticks(price, 2);
     if (!Number.isSafeInteger(total)) throw ApiError.unprocessable('Invalid power total');
     charges.push({ key, price });

@@ -116,7 +116,36 @@ it('round trips multiple ranges and confirms removal', async () => {
   fireEvent.click(screen.getByText('Save eye power'));
   await waitFor(() =>
     expect(mocks.data.frameLensConfiguration.prescriptionFields[0].ranges).toEqual([
-      { min: -20, max: 20, price: 100, powerType: 'single-vision', isActive: true },
+      { min: -20, max: 20, price: 100, powerType: 'single-vision', packageId: config.packages[0].id, isActive: true },
+    ])
+  );
+});
+it('filters packages by type and keeps shared prices intact when editing one package', async () => {
+  const config = structuredClone(DEFAULT_FRAME_LENSES);
+  const [first, second, restricted, inactive] = config.packages;
+  second.powerTypes = [];
+  restricted.powerTypes = ['progressive'];
+  inactive.isActive = false;
+  const shared = { powerType: 'single-vision', min: -20, max: 20, price: 10, isActive: true };
+  config.prescriptionFields[0].ranges = [shared];
+  mocks.data = { frameLensConfiguration: config };
+  mocks.save.mockImplementation(() => ({ unwrap: async () => ({}) }));
+  render(<AdminFrameLensesPage eyePower />);
+  const lens = screen.getByLabelText('Lens Package');
+  const choices = () => Array.from(lens.options, (option) => option.value);
+  expect(choices()).not.toContain(restricted.id);
+  expect(choices()).not.toContain(inactive.id);
+  fireEvent.change(screen.getByLabelText('Range 1 price'), { target: { value: '30' } });
+  fireEvent.change(lens, { target: { value: second.id } });
+  expect(screen.getByLabelText('Range 1 price')).toHaveValue(10);
+  const type = screen.getByLabelText('Power type');
+  fireEvent.change(type, { target: { value: type.options[1].value } });
+  expect(choices()).toContain(restricted.id);
+  fireEvent.click(screen.getByText('Save eye power'));
+  await waitFor(() =>
+    expect(mocks.save.mock.lastCall[0].frameLensConfiguration.prescriptionFields[0].ranges).toEqual([
+      shared,
+      { ...shared, packageId: first.id, price: 30 },
     ])
   );
 });
