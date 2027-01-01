@@ -71,8 +71,8 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
   await expect(added).toHaveCount(0);
   await expect(lens).toHaveValue('anti-glare');
   await lens.selectOption('blu-screen');
-  await range(1, -20, 0, 45);
-  await range(2, 0.25, 20, 90);
+  await range(1, -20, -20, 45);
+  await range(2, 19.5, 20, 90);
   await lens.selectOption('anti-glare');
   await expect(page.getByLabel('Range 1 price')).toHaveCount(0);
   await range(1, -20, 0, 110);
@@ -115,9 +115,11 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     await customer.getByRole('button', { name: /Distance E2E/ }).click();
     const dialog = customer.getByRole('dialog');
     await button(customer, 'Select BLU Screen Protection').click();
+    await expect(dialog.getByLabel(/Right Eye.*SPH/).locator('option')).toHaveCount(5);
+    await expect(dialog.getByLabel(/Right Eye.*SPH/).locator('option[value="0"]')).toHaveCount(0);
     await dialog.getByLabel(/Right Eye.*SPH/).selectOption('-20');
     await dialog.getByLabel(/Left Eye.*SPH/).selectOption('20');
-    await expect(dialog.getByText(/Power ₹135/)).toBeVisible();
+    await expect(dialog.getByText(/Power ₹90/)).toBeVisible();
     await customer.reload();
     await button(customer, 'Select Lenses').click();
     await customer.getByRole('button', { name: /Distance E2E/ }).click();
@@ -129,15 +131,15 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     ).toHaveCount(0);
     await dialog.getByLabel(/Right Eye.*SPH/).selectOption('-20');
     await dialog.getByText('I have the same power for both eyes').click();
-    await expect(dialog.getByText(/Power ₹250/)).toBeVisible();
+    await expect(dialog.getByText(/Power ₹125/)).toBeVisible();
     await dialog.getByText('I have the same power for both eyes').click();
     await dialog.getByLabel(/Left Eye.*SPH/).selectOption('20');
-    await expect(dialog.getByText(/Power ₹345/)).toBeVisible();
+    await expect(dialog.getByText(/Power ₹220/)).toBeVisible();
     await dialog.getByText('I have cylindrical power').click();
     await dialog.getByLabel(/Right Eye.*CYL/).selectOption('-1');
     await expect(submit).toBeDisabled();
     await dialog.getByLabel(/Right Eye.*Axis/).selectOption('90');
-    await expect(dialog.getByText(/Power ₹380/)).toBeVisible();
+    await expect(dialog.getByText(/Power ₹255/)).toBeVisible();
     for (const width of [320, 390, 768, 1366]) {
       await customer.setViewportSize({ width, height: 800 });
       expect(
@@ -154,7 +156,7 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     await expect(dialog).toHaveCount(0);
     await button(customer, 'Add to Cart').first().click();
     await customer.getByRole('link', { name: 'View Cart' }).click();
-    await expect(customer.getByText(/Includes ₹380 eye power/).first()).toBeVisible();
+    await expect(customer.getByText(/Includes ₹255 eye power/).first()).toBeVisible();
     await button(customer, 'Proceed to Checkout').click();
     const order = customer.getByRole('button', { name: /Place Order/ });
     await expect(order).toBeEnabled();
@@ -167,10 +169,10 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     const res = await placed;
     expect(res.status()).toBe(201);
     const record = (await res.json()).data;
-    expect(record.pricing.subtotal).toBe(frame.price + 380);
-    expect(record.items[0].lensOption.powerPrice).toBe(380);
+    expect(record.pricing.subtotal).toBe(frame.price + 255);
+    expect(record.items[0].lensOption.powerPrice).toBe(255);
     await customer.getByRole('link', { name: /Track your order/ }).click();
-    await expect(customer.getByText(/Includes ₹380 eye power/)).toBeVisible();
+    await expect(customer.getByText(/Includes ₹255 eye power/)).toBeVisible();
     await expect(customer.getByText(/Right eye.*sph.*-20/i).first()).toBeVisible();
     page.once('dialog', (popup) => popup.accept());
     await button(page, 'Delete range 2').click();
@@ -180,7 +182,7 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
     await expect(page.getByLabel('Range 2 price')).toHaveCount(0);
     await checkSecondPackage();
     await customer.reload();
-    await expect(customer.getByText(/Includes ₹380 eye power/)).toBeVisible();
+    await expect(customer.getByText(/Includes ₹255 eye power/)).toBeVisible();
     await customer.goto('/admin/eye-power');
     await expect(customer).not.toHaveURL(/admin\/eye-power/);
     await expect(button(customer, 'Save eye power')).toHaveCount(0);

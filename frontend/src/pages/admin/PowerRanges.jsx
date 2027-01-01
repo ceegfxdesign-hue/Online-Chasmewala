@@ -69,9 +69,9 @@ export default function PowerRanges({ configuration, update }) {
       <CardBody className="space-y-4">
         <h2 className="text-lg font-semibold">3. Power Range &amp; Pricing</h2>
         <p className="text-sm text-navy-500">
-          Only active packages compatible with the selected power type appear here. Cover every
-          increment without gaps or overlaps. Prices apply per eye for the selected package. Enter 0
-          for a free range.
+          Prices cover both eyes. For each field, the higher of the two prices applies once.
+          Only active ranges are available for this package. Gaps are allowed. Use equal limits
+          for one power, and enter 0 for a free range. Active ranges cannot overlap.
         </p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Select
@@ -120,7 +120,7 @@ export default function PowerRanges({ configuration, update }) {
                 <table className="w-full min-w-[560px] text-left text-sm">
                   <thead className="bg-navy-50">
                     <tr>
-                      {['Minimum power', 'Maximum power', 'Price (₹)', 'Status', 'Actions'].map(
+                      {['Minimum power', 'Maximum power', 'Price per pair (₹)', 'Status', 'Actions'].map(
                         (label) => (
                           <th className="p-2" key={label}>
                             {label}
@@ -182,11 +182,11 @@ export default function PowerRanges({ configuration, update }) {
             {gaps.length > 0 && (
               <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
                 <p role="status">
-                  Missing active prices for{' '}
+                  Optional gaps for this package: {' '}
                   {gaps
                     .map(({ min, max }) => (min === max ? String(min) : min + ' to ' + max))
                     .join(', ')}
-                  . Enter a price for each missing range before saving.
+                  . Leave these gaps to exclude those powers.
                 </p>
                 {hasInactiveMatch ? (
                   <p>Review the matching inactive ranges and activate or edit them first.</p>

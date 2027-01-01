@@ -33,7 +33,6 @@ export function validateFields(config, issue) {
       issue(f.key + ' must be numeric and per eye');
     if (f.fieldType === 'text' && (f.ranges?.length || powerKeys.includes(f.key)))
       issue(f.key + ' must be numeric');
-    const seen = new Set();
     const groups = new Map();
     for (const r of f.ranges || []) {
       const label = [f.key, r.powerType, r.packageId].filter(Boolean).join(' / ');
@@ -53,20 +52,15 @@ export function validateFields(config, issue) {
         issue(label + ' range must match field bounds and increment');
       if (!(ticks(r.price, 2) >= 0))
         issue(label + ' needs a nonnegative price with at most two decimals');
-      const key = [label, lo, hi].join(':');
-      if (seen.has(key)) issue(label + ' has a duplicate range');
-      seen.add(key);
       if (!groups.has(label)) groups.set(label, []);
       if (r.isActive !== false) groups.get(label).push({ lo, hi });
     }
     for (const [label, bands] of groups) {
-      let next = min;
+      let previousMax = -Infinity;
       for (const { lo, hi } of bands.sort((a, b) => a.lo - b.lo)) {
-        if (lo < next) issue(label + ' has overlapping active ranges');
-        if (lo > next) issue(label + ' has a gap in coverage');
-        next = hi + step;
+        if (lo <= previousMax) issue(label + ' has overlapping active ranges');
+        previousMax = Math.max(previousMax, hi);
       }
-      if (next !== max + step) issue(label + ' requires complete active coverage');
     }
   }
   for (const mode of modes) {
@@ -128,20 +122,22 @@ export function pricePrescription(config, mode, rx, packageId) {
   if (!mode.requiresPrescription || ['upload', 'later'].includes(rx?.method))
     return { charges: [], powerPrice: 0 };
   if (rx?.method !== 'manual') throw ApiError.unprocessable('Prescription required');
-  const charges = [];
-  let total = 0;
+  const byField = new Map();
   const entries = validatePrescription(config, mode, rx);
-  for (const { key, field, value } of entries) {
+  for (const { field, value } of entries) {
     const bands = (field.ranges || []).filter((r) => r.powerType === mode.id);
     const specific = bands.filter((r) => r.packageId === packageId);
     // Legacy shared bands apply only when the entire package override is absent.
     const ranges = specific.length ? specific : bands.filter((r) => !r.packageId);
     if (!powerKeys.includes(field.key) && !ranges.length) continue;
     const { price } = findPowerRange(field, ranges, value);
-    total += ticks(price, 2);
-    if (!Number.isSafeInteger(total)) throw ApiError.unprocessable('Invalid power total');
-    charges.push({ key, price });
+    // Validate both eyes, then bill the higher price once for each prescription field.
+    const current = byField.get(field.key);
+    if (!current || price > current.price) byField.set(field.key, { key: field.key, price });
   }
+  const charges = [...byField.values()];
+  const total = charges.reduce((sum, charge) => sum + ticks(charge.price, 2), 0);
+  if (!Number.isSafeInteger(total)) throw ApiError.unprocessable('Invalid power total');
   return {
     charges,
     powerPrice: total / 100,

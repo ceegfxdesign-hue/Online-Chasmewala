@@ -175,15 +175,16 @@ export function LensSelectionDrawer({
           const ranges = powerRangesFor(f, modeId, pack?.id).filter(
             (r) => r.isActive !== false
           );
+          const priced = ['sph', 'cyl', 'add'].includes(f.key) || ranges.length > 0;
           const options =
             f.fieldType === 'text'
               ? []
               : powerChoices(f).filter(
                   ({ value }) =>
-                    !ranges.length ||
+                    !priced ||
                     ranges.some((r) => Number(value) >= r.min && Number(value) <= r.max)
                 );
-          return { ...f, ranges, options };
+          return { ...f, ranges, options, priced };
         }),
     [config, modeId, pack?.id]
   );
@@ -251,6 +252,26 @@ export function LensSelectionDrawer({
     setShowRxHelp(false);
   }, [open, config, selectedOption, selectedPrescription]);
 
+  // A package switch can invalidate an old selection, including an optional
+  // one that would otherwise look blank but still block a valid quote.
+  useEffect(() => {
+    if (!open || !pack) return;
+    setValues((previous) => {
+      let next = previous;
+      for (const f of applicable.filter((field) => field.priced)) {
+        for (const eye of targets(f)) {
+          const key = fieldKey(f, eye);
+          if (present(previous[key]) &&
+              !f.options.some((option) => Number(option.value) === Number(previous[key]))) {
+            if (next === previous) next = { ...previous };
+            delete next[key];
+          }
+        }
+      }
+      return next;
+    });
+  }, [open, pack, applicable]);
+
   const chooseMode = (item) => {
     setModeId(item.id);
     if (item.id !== modeId) {
@@ -295,7 +316,7 @@ export function LensSelectionDrawer({
   const missingAxis = eyes.some(
     (eye) => needsAxis(eye) && !perEye.some((f) => f.key === 'axis' && validField(f, eye))
   );
-  const hasSphere = perEye.some((f) => f.key === 'sph' && f.fieldType !== 'text');
+  const hasSphere = perEye.some((f) => f.key === 'sph' && f.options.length > 0);
   const complete =
     hasSphere && !missingAxis && fields.every((f) => targets(f).every((eye) => validField(f, eye)));
 
@@ -385,7 +406,7 @@ export function LensSelectionDrawer({
     };
     return (
       <div key={key}>
-        {f.fieldType === 'text' || f.fieldType === 'number' ? (
+        {f.fieldType === 'text' || (f.fieldType === 'number' && !f.priced) ? (
           <Input
             {...props}
             type={f.fieldType}

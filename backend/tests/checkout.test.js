@@ -115,16 +115,16 @@ describe('Cart & checkout flow', () => {
     const input={baseType:'progressive',packageId:pack.id};
     const line={productId:frame._id,quantity:1,lensOption:{...input,type:'progressive:'+pack.id,price:1,powerPrice:0},prescription};
     const preview=await post('products/'+frame._id+'/lens-quote',{...input,prescription}).expect(200);
-    expect(preview.body.data.powerPrice).toBe(385);
+    expect(preview.body.data.powerPrice).toBe(285);
     const cart=await post('cart/items',line).expect(200);
     const item=cart.body.data.items[0];
     expect(item.unitPrice).toBe(preview.body.data.unitPrice);
-    expect(item.lensOption.charges).toHaveLength(4);
+    expect(item.lensOption.charges).toHaveLength(3);
     const changed=await request(app).patch('/api/v1/cart/items/'+item._id).set(auth()).send({quantity:2}).expect(200);
     expect(changed.body.data.summary.subtotal).toBe(item.unitPrice*2);
     const other={...line,prescription:{method:'manual',values:{'rightEye:sph':'0','leftEye:sph':'0'}}};
     const merged=await post('cart/merge',{items:[line,other]}).expect(200);
-    expect(merged.body.data.items.map(i=>i.lensOption.powerPrice)).toEqual([385,200]);
+    expect(merged.body.data.items.map(i=>i.lensOption.powerPrice)).toEqual([285,100]);
     await post('cart/merge',{items:[{...line,prescription:{method:'manual',values:{...values,'rightEye:sph':'21'}}}]}).expect(422);
     await post('cart/items',{...line,prescription:undefined}).expect(422);
     await post('cart/items',{...line,prescription:{method:'later'}}).expect(422);
@@ -138,7 +138,7 @@ describe('Cart & checkout flow', () => {
     await post('orders/create-payment-intent',{quoteId:old.quoteId}).expect(409);
     await post('orders',order).expect(409);
     const fresh=(await post('orders/quote',{}).expect(200)).body.data;
-    expect(fresh.pricing.subtotal).toBe(old.pricing.subtotal+60);
+    expect(fresh.pricing.subtotal).toBe(old.pricing.subtotal+20);
     const intent=(await post('orders/create-payment-intent',{quoteId:fresh.quoteId}).expect(200)).body.data;
     expect(intent.amount).toBe(fresh.pricing.total);
     const placed=(await post('orders',{...order,quoteId:fresh.quoteId}).expect(201)).body.data;
@@ -146,7 +146,7 @@ describe('Cart & checkout flow', () => {
     sph.ranges[0].price=900;
     await update();
     const read=await request(app).get('/api/v1/orders/'+placed.orderNumber).set(auth()).expect(200);
-    expect(read.body.data.items[0].lensOption.powerPrice).toBe(405);
+    expect(read.body.data.items[0].lensOption.powerPrice).toBe(285);
     expect(read.body.data.items[0].prescription.values).toEqual(values);
     expect(read.body.data.pricing.total).toBe(fresh.pricing.total);
     pack.isActive=false;

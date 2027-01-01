@@ -213,13 +213,30 @@ describe('frame lens wizard', () => {
     await waitFor(() => expect(screen.getByText(/2,200/)).toBeInTheDocument());
     expect(post.mock.calls[1][1].prescription.values['leftEye:sph']).toBe('0.25');
   });
+  it('limits numeric powers to the selected package and configured increment', async () => {
+    const config = configured();
+    const powerType = 'single-vision';
+    const packageId = 'anti-glare';
+    Object.assign(config.prescriptionFields[0], {
+      fieldType: 'number', min: -30, max: 10, step: 0.5,
+      ranges: [
+        { powerType, packageId, min: -25, max: -24, price: 500 },
+        { powerType, packageId, min: 1, max: 1, price: 300 },
+        { powerType, packageId, min: 2, max: 2, price: 300, isActive: false },
+        { powerType, packageId: 'blu-screen', min: 0, max: 0, price: 100 },
+      ],
+    });
+    setup(config);
+    await openManual();
+    expect(Array.from(screen.getByLabelText(/Right Eye.*SPH/).options, (o) => o.value))
+      .toEqual(['', '-25', '-24.5', '-24', '1']);
+  });
   it('blocks manual submissions without configured SPH prices', async () => {
     setup();
-    post.mockRejectedValueOnce(new Error('No configured price for sph'));
     await openManual();
-    select(/Right Eye.*SPH/, '0');
-    select(/Left Eye.*SPH/, '0');
-    expect(await screen.findByRole('alert')).toHaveTextContent('No configured price');
+    expect(screen.getByLabelText(/Right Eye.*SPH/).options).toHaveLength(1);
+    expect(screen.getByText(/Manual entry is unavailable/)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeDisabled();
   });
   it('allows frame only without a package or prescription', async () => {

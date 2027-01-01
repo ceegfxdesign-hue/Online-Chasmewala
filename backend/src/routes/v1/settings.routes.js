@@ -81,7 +81,23 @@ router.get(
       field.required = field.key === 'sph';
       field.powerTypes = field.powerTypes.filter((id) => activeIds.has(id));
       if (field.ranges) {
-        field.ranges = field.ranges.filter((r) => r.isActive !== false && activeIds.has(r.powerType));
+        // An inactive package override still blocks shared prices. Resolve shared
+        // bands before hiding inactive rows so the drawer agrees with the quote.
+        const overrides = new Map();
+        for (const r of field.ranges) {
+          if (!r.packageId) continue;
+          if (!overrides.has(r.powerType)) overrides.set(r.powerType, new Set());
+          overrides.get(r.powerType).add(r.packageId);
+        }
+        field.ranges = field.ranges.flatMap((r) => {
+          if (r.isActive === false || !activeIds.has(r.powerType)) return [];
+          const scoped = overrides.get(r.powerType);
+          if (r.packageId || !scoped) return [r];
+          return config.packages
+            .filter((p) => !scoped.has(p.id) && p.isActive !== false &&
+              (!p.powerTypes.length || p.powerTypes.includes(r.powerType)))
+            .map((p) => ({ ...r, packageId: p.id }));
+        });
       }
     }
     return sendSuccess(res, { data: config });
