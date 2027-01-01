@@ -167,6 +167,36 @@ it('keeps frame settings separate and preserves saved pricing', async () => {
     config.prescriptionFields[0].ranges
   );
 });
+it('fills both SPH gaps without guessing prices and explains an outdated server', async () => {
+  const config = structuredClone(DEFAULT_FRAME_LENSES);
+  const band = {
+    powerType: 'single-vision', packageId: config.packages[0].id,
+    min: -0.25, max: 1, price: 3000, isActive: true,
+  };
+  Object.assign(config.prescriptionFields[0], { max: 8, ranges: [band] });
+  mocks.data = { frameLensConfiguration: config };
+  mocks.save.mockImplementation(() => ({
+    unwrap: async () => {
+      throw { data: { errors: [{ message: "Unrecognized key(s) in object: 'packageId'" }] } };
+    },
+  }));
+  render(<AdminFrameLensesPage eyePower />);
+  expect(screen.getByText(/-20 to -0.5, 1.25 to 8/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Add missing ranges'));
+  for (const i of [1, 3]) {
+    const price = screen.getByLabelText('Range ' + i + ' price');
+    expect(price).toHaveValue(null);
+    fireEvent.change(price, { target: { value: '0' } });
+  }
+  fireEvent.click(screen.getByText('Save eye power'));
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('Update the backend')));
+  expect(mocks.save.mock.lastCall[0].frameLensConfiguration.prescriptionFields[0].ranges).toEqual([
+    { ...band, min: -20, max: -0.5, price: 0 },
+    band,
+    { ...band, min: 1.25, max: 8, price: 0 },
+  ]);
+  expect(screen.getByLabelText('Range 2 price')).toHaveValue(3000);
+});
 it('surfaces server errors and keeps the draft', async () => {
   mocks.data = { frameLensConfiguration: structuredClone(DEFAULT_FRAME_LENSES) };
   mocks.save.mockImplementation(() => ({

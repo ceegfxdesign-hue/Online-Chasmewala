@@ -2,12 +2,42 @@ import { useState } from 'react';
 import { activeSorted, appliesTo, powerRangesFor } from '@/lib/frameLenses';
 import { Button, Card, CardBody, Checkbox, Input, Select } from '@/components/ui';
 
+// Match the API's four-decimal precision and inclusive endpoints.
+function missingRanges(field, rows) {
+  const ticks = (value) => Math.round(Number(value) * 10000);
+  const start = ticks(field.min);
+  const end = ticks(field.max);
+  const step = ticks(field.step);
+  if (!rows.length || !(step > 0 && start <= end) || (end - start) % step !== 0) return [];
+  const gaps = [];
+  let next = start;
+  const active = rows.filter((r) => r.isActive !== false).sort((a, b) => a.min - b.min);
+  for (const row of active) {
+    const lo = ticks(row.min);
+    const hi = ticks(row.max);
+    if (
+      row.min === '' ||
+      row.max === '' ||
+      lo < next ||
+      hi < lo ||
+      hi > end ||
+      (lo - start) % step !== 0 ||
+      (hi - start) % step !== 0
+    )
+      return [];
+    if (lo > next) gaps.push({ min: next / 10000, max: (lo - step) / 10000 });
+    next = hi + step;
+  }
+  if (next <= end) gaps.push({ min: next / 10000, max: end / 10000 });
+  return gaps;
+}
+
 export default function PowerRanges({ configuration, update }) {
   const [type, setType] = useState('');
   const [packageId, setPackageId] = useState('');
   const [fieldId, setFieldId] = useState('');
   const modes = configuration.powerTypes.filter((t) => t.requiresPrescription && t.id);
-  const mode = modes.find((t) => t.draftKey === type) || modes[0];
+  const mode = modes.find((t) => t.id === type) || modes[0];
   const packages = activeSorted(configuration.packages).filter(
     (p) => mode && appliesTo(p, mode.id)
   );
@@ -19,31 +49,35 @@ export default function PowerRanges({ configuration, update }) {
       mode &&
       (!f.powerTypes?.length || f.powerTypes.includes(mode.id))
   );
-  const field = fields.find((f) => f.draftKey === fieldId) || fields[0];
+  const field = fields.find((f) => f.key === fieldId) || fields[0];
   const rows = powerRangesFor(field, mode?.id, pack?.id);
+  const gaps = field && pack ? missingRanges(field, rows) : [];
+  const hasInactiveMatch = gaps.some((gap) =>
+    rows.some((r) => r.isActive === false && r.min === gap.min && r.max === gap.max)
+  );
   // Copy shared ranges on first edit, preserving the defaults for other packages.
   const save = (next) =>
     update('prescriptionFields', configuration.prescriptionFields.indexOf(field), 'ranges', [
       ...(field.ranges || []).filter((r) => r.powerType !== mode.id || r.packageId !== pack.id),
       ...next.map((r) => ({ ...r, packageId: pack.id })),
     ]);
-  const change = (index, patch) =>
-    save(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  const change = (index, patch) => save(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   const options = (list) =>
-    list.map((item) => ({ value: item.draftKey, label: item.label || item.id || item.key }));
+    list.map((item) => ({ value: item.id || item.key, label: item.label || item.id || item.key }));
   return (
     <Card>
       <CardBody className="space-y-4">
         <h2 className="text-lg font-semibold">3. Power Range &amp; Pricing</h2>
         <p className="text-sm text-navy-500">
-          Cover every increment without gaps or overlaps. Prices apply per eye for the selected
-          package. Enter 0 for a free range.
+          Only active packages compatible with the selected power type appear here. Cover every
+          increment without gaps or overlaps. Prices apply per eye for the selected package. Enter 0
+          for a free range.
         </p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Select
             label="Power type"
             options={options(modes)}
-            value={mode?.draftKey || ''}
+            value={mode?.id || ''}
             onChange={(e) => {
               setType(e.target.value);
               setPackageId('');
@@ -59,7 +93,7 @@ export default function PowerRanges({ configuration, update }) {
           <Select
             label="Power field"
             options={options(fields)}
-            value={field?.draftKey || ''}
+            value={field?.key || ''}
             onChange={(e) => setFieldId(e.target.value)}
           />
         </div>
@@ -145,14 +179,41 @@ export default function PowerRanges({ configuration, update }) {
                 </table>
               </div>
             )}
+            {gaps.length > 0 && (
+              <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                <p role="status">
+                  Missing active prices for{' '}
+                  {gaps
+                    .map(({ min, max }) => (min === max ? String(min) : min + ' to ' + max))
+                    .join(', ')}
+                  . Enter a price for each missing range before saving.
+                </p>
+                {hasInactiveMatch ? (
+                  <p>Review the matching inactive ranges and activate or edit them first.</p>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const additions = gaps.map((gap) => ({
+                        ...gap,
+                        powerType: mode.id,
+                        price: '',
+                        isActive: true,
+                      }));
+                      save([...rows, ...additions].sort((a, b) => a.min - b.min));
+                    }}
+                  >
+                    Add missing ranges
+                  </Button>
+                )}
+              </div>
+            )}
             <Button
               type="button"
               variant="outline"
               onClick={() =>
-                save([
-                  ...rows,
-                  { powerType: mode.id, min: '', max: '', price: '', isActive: true },
-                ])
+                save([...rows, { powerType: mode.id, min: '', max: '', price: '', isActive: true }])
               }
             >
               Add Power Range

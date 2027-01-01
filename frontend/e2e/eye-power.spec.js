@@ -40,6 +40,35 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
   };
   const lens = page.getByLabel('Lens Package', { exact: true });
   await expect(lens).toBeVisible();
+  const powerType = page.getByLabel('Power type', { exact: true });
+  await powerType.selectOption({ label: 'Progressive/Bifocals' });
+  const powerField = page.getByLabel('Power field', { exact: true });
+  await powerField.selectOption({ label: 'CYL' });
+  const packages = await page.context().newPage();
+  await packages.route('**/*', (route) =>
+    new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
+  );
+  await packages.goto('/admin/lens-packages');
+  await button(packages, 'Add Lens Package').click();
+  const editor = packages.getByRole('dialog');
+  await editor.getByLabel(/Package name/i).fill('New Bifocal Package');
+  await editor.getByText('Progressive/Bifocals', { exact: true }).click();
+  const savedPackage = packages.waitForResponse(
+    (r) => r.request().method() === 'PATCH' && r.url().endsWith('/admin/settings')
+  );
+  await button(editor, 'Save package').click();
+  expect((await savedPackage).status()).toBe(200);
+  await expect(editor).toHaveCount(0);
+  await packages.close();
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const added = lens.getByRole('option', { name: 'New Bifocal Package' });
+  await expect(added).toHaveCount(1);
+  await expect(powerField).toHaveValue('cyl');
+  await lens.selectOption({ label: 'New Bifocal Package' });
+  await powerType.selectOption({ label: 'With Power' });
+  await powerField.selectOption({ label: 'SPH' });
+  await expect(added).toHaveCount(0);
   await expect(lens).toHaveValue('anti-glare');
   await lens.selectOption('blu-screen');
   await range(1, -20, 0, 45);
@@ -47,6 +76,8 @@ test('admin ranges persist and price a customer order', async ({ page, browser, 
   await lens.selectOption('anti-glare');
   await expect(page.getByLabel('Range 1 price')).toHaveCount(0);
   await range(1, -20, 0, 110);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByLabel('Range 1 price')).toHaveValue('110');
   await range(2, 0, 20, 220);
   await save(422);
   await expect(page.getByText(/overlapping active ranges/i)).toBeVisible();

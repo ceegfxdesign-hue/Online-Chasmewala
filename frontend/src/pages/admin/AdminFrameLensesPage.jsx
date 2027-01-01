@@ -56,12 +56,21 @@ export default function AdminFrameLensesPage({ eyePower = false }) {
   const sections = eyePower
     ? ['powerTypes', 'prescriptionFields']
     : ['packageCategories', 'packages'];
-  const { data, isLoading, isError } = useGetSettingsQuery();
+  const { data, isLoading, isError, refetch } = useGetSettingsQuery(undefined, {
+    refetchOnMountOrArgChange: eyePower,
+  });
   const [updateSettings, { isLoading: isSaving }] = useUpdateSettingsMutation();
   const [configuration, setConfiguration] = useState(() => clone());
   const [revision, setRevision] = useState();
   const [dirty, setDirty] = useState(false);
   const toast = useToast();
+  useEffect(() => {
+    if (!eyePower || dirty || !refetch) return;
+    // Packages may have been added in a separate admin tab.
+    const refresh = () => refetch();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [eyePower, dirty, refetch]);
   useEffect(() => {
     if (data && !dirty) {
       setRevision(data.updatedAt);
@@ -211,6 +220,11 @@ export default function AdminFrameLensesPage({ eyePower = false }) {
             return field ? `${field}: ${err.message}` : err.message;
           })
           .join('; ');
+      }
+      if (eyePower && /unrecognized key.*packageId/i.test(msg)) {
+        return toast.error(
+          'This server does not support package-specific prices. Update the backend and retry. Your changes are still in this form.'
+        );
       }
       toast.error(msg);
     }
