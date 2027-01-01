@@ -181,7 +181,7 @@ it('fills both SPH gaps without guessing prices and explains an outdated server'
     },
   }));
   render(<AdminFrameLensesPage eyePower />);
-  expect(screen.getByText(/-20 to -0.5, 1.25 to 8/)).toBeInTheDocument();
+  expect(screen.queryByText(/Optional gaps for this package/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByText('Add missing ranges'));
   for (const i of [1, 3]) {
     const price = screen.getByLabelText('Range ' + i + ' price');

@@ -179,17 +179,19 @@ export default function PowerRanges({ configuration, update }) {
                 </table>
               </div>
             )}
-            {gaps.length > 0 && (
-              <div className="space-y-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-                <p role="status">
-                  Optional gaps for this package: {' '}
-                  {gaps
-                    .map(({ min, max }) => (min === max ? String(min) : min + ' to ' + max))
-                    .join(', ')}
-                  . Leave these gaps to exclude those powers.
-                </p>
-                {hasInactiveMatch ? (
-                  <p>Review the matching inactive ranges and activate or edit them first.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  save([...rows, { powerType: mode.id, min: '', max: '', price: '', isActive: true }])
+                }
+              >
+                Add Power Range
+              </Button>
+              {gaps.length > 0 && (
+                hasInactiveMatch ? (
+                  <p className="text-sm text-navy-500">Review the matching inactive ranges and activate or edit them first.</p>
                 ) : (
                   <Button
                     type="button"
@@ -206,18 +208,9 @@ export default function PowerRanges({ configuration, update }) {
                   >
                     Add missing ranges
                   </Button>
-                )}
-              </div>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                save([...rows, { powerType: mode.id, min: '', max: '', price: '', isActive: true }])
-              }
-            >
-              Add Power Range
-            </Button>
+                )
+              )}
+            </div>
           </>
         )}
       </CardBody>
